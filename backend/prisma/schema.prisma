@@ -100,6 +100,7 @@ model Profile {
   dailyLoginRewards DailyLoginReward[]
   payments          Payment[]
   learnChats        LearnChat[]
+  lessons           Lesson[]
 }
 
 model LearnChat {
@@ -114,8 +115,42 @@ model LearnChat {
   updatedAt    DateTime @updatedAt
 
   profile Profile @relation(fields: [profileId], references: [id], onDelete: Cascade)
+  lesson  Lesson?
 
   @@index([profileId, updatedAt])
+}
+
+enum LessonStatus {
+  in_progress
+  completed
+}
+
+model Lesson {
+  id             String       @id @default(cuid())
+  userId         String       @map("user_id")
+  documentId     String       @unique @map("document_id")
+  currentIndex   Int          @default(0) @map("current_index")
+  totalSections  Int          @map("total_sections")
+  runningSummary String       @default("") @map("running_summary") @db.Text
+  status         LessonStatus @default(in_progress)
+  user           Profile      @relation(fields: [userId], references: [id], onDelete: Cascade)
+  document       LearnChat    @relation(fields: [documentId], references: [id], onDelete: Cascade)
+  sections       LessonSection[]
+
+  @@index([userId, status])
+  @@map("lessons")
+}
+
+model LessonSection {
+  id       String @id @default(cuid())
+  lessonId String @map("lesson_id")
+  idx      Int
+  title    String
+  content  String @db.Text
+  lesson   Lesson @relation(fields: [lessonId], references: [id], onDelete: Cascade)
+
+  @@unique([lessonId, idx])
+  @@map("lesson_sections")
 }
 
 model Payment {

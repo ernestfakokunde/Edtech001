@@ -285,7 +285,7 @@ function App() {
       {route === "reset" && <ResetPasswordPage token={safeDecode(sub)} />}
       {route === "verify-email" && <VerifyEmailPage token={safeDecode(sub)} onVerified={() => void refreshProfile()} />}
       {route === "personal" && <PersonalPractice />}
-      {route === "learn" && <LearnWithAI onTakeQuiz={(set) => { setGeneratedSet(set); setQuizResult(null); go(`quiz/${set.id}`); }} />}
+      {route === "learn" && <LearnWithAI />}
       {route === "theory-ai" && <LearnWithAI theoryMode />}
       {route === "hierarchy" && (COURSE_REPOSITORY_ENABLED
         ? <Hierarchy onMaterial={chooseMaterial} />

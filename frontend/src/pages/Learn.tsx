@@ -1,13 +1,19 @@
 import { Fragment, useEffect, useRef, useState, type DragEvent, type FormEvent, type KeyboardEvent, type ReactNode } from "react";
-import { ArrowUp, Check, Copy, Download, FileText, Lightbulb, Paperclip, Play, RotateCcw, Sparkles } from "lucide-react";
+import { ArrowUp, Check, Copy, FileText, Lightbulb, Paperclip, PanelLeftClose, PanelLeftOpen, RotateCcw, Sparkles } from "lucide-react";
 import ReactMarkdown from "react-markdown";
 import rehypeHighlight from "rehype-highlight";
 import "highlight.js/styles/github-dark.css";
-import { askLearnTutor, errorMessage, generateStudySetFromText, getLearnChat, listLearnChats, uploadFileProblem, uploadLearnDocument, type AiCreditQuota, type GeneratedSet, type LearnChatMessage, type SavedLearnChat } from "../lib/api";
-import { downloadQuestionPaperPdf } from "../lib/questionPdf";
+import { askLearnTutor, errorMessage, getLearnChat, listLearnChats, uploadFileProblem, uploadLearnDocument, type AiCreditQuota, type LearnChatMessage, type SavedLearnChat } from "../lib/api";
 
-const DOCUMENT_SUGGESTIONS = ["Summarise the key ideas", "Explain a difficult concept", "Quiz me on this material"];
-const TOPIC_SUGGESTIONS = ["Give me a learning roadmap", "Ask me a warm-up question"];
+
+function formatLearnChatTitle(title: string) {
+  const cleanTitle = title
+    .replace(/\.(pdf|docx)$/i, "")
+    .replace(/[_-]+/g, " ")
+    .replace(/\s+/g, " ")
+    .trim();
+  return cleanTitle ? cleanTitle.charAt(0).toLocaleUpperCase() + cleanTitle.slice(1) : "Study session";
+}
 
 function displayTutorText(content: string) {
   return content
@@ -129,13 +135,12 @@ function renderTutorText(content: string): ReactNode {
   return output.length ? <div className="learn-answer-content">{output}</div> : renderTutorProse(content);
 }
 
-export function LearnWithAI({ onTakeQuiz, theoryMode = false }: { onTakeQuiz?: (set: GeneratedSet) => void; theoryMode?: boolean }) {
+export function LearnWithAI({ theoryMode = false }: { theoryMode?: boolean }) {
   const [topicInput, setTopicInput] = useState("");
   const [activeTopic, setActiveTopic] = useState("");
   const [fileTitle, setFileTitle] = useState("");
-  const [attachment, setAttachment] = useState<{ title: string; documentText?: string; truncated?: boolean } | null>(null);
+  const [attachment, setAttachment] = useState<{ title: string; ready?: boolean } | null>(null);
   const [documentText, setDocumentText] = useState("");
-  const [truncated, setTruncated] = useState(false);
   const [messages, setMessages] = useState<LearnChatMessage[]>([]);
   const [question, setQuestion] = useState("");
   const [busy, setBusy] = useState(false);
@@ -145,13 +150,13 @@ export function LearnWithAI({ onTakeQuiz, theoryMode = false }: { onTakeQuiz?: (
   const [quota, setQuota] = useState<AiCreditQuota | null>(null);
   const [chatId, setChatId] = useState<string | undefined>();
   const [savedChats, setSavedChats] = useState<SavedLearnChat[]>([]);
+  const [historyOpen, setHistoryOpen] = useState(true);
   const fileInput = useRef<HTMLInputElement>(null);
   const bottom = useRef<HTMLDivElement>(null);
   const uploadRequestId = useRef(0);
 
   const sessionTitle = attachment?.title || fileTitle || activeTopic;
   const isTopicSession = Boolean(activeTopic && !attachment && !fileTitle);
-  const suggestions = isTopicSession ? TOPIC_SUGGESTIONS : DOCUMENT_SUGGESTIONS;
 
   useEffect(() => {
     bottom.current?.scrollIntoView({ behavior: "smooth", block: "end" });
@@ -185,7 +190,7 @@ export function LearnWithAI({ onTakeQuiz, theoryMode = false }: { onTakeQuiz?: (
     setChatId(undefined);
     setFileTitle(""); setActiveTopic(""); setTopicInput(""); setDocumentText("");
     setAttachment(null);
-    setMessages([]); setQuestion(""); setError(""); setTruncated(false);
+    setMessages([]); setQuestion(""); setError("");
   }
 
   async function chooseFile(file?: File) {
@@ -198,9 +203,11 @@ export function LearnWithAI({ onTakeQuiz, theoryMode = false }: { onTakeQuiz?: (
     setAttachment({ title: file.name });
     setUploading(true);
     try {
-      const result = await uploadLearnDocument(file);
+      const result = await uploadLearnDocument(file, chatId);
       if (requestId !== uploadRequestId.current) return;
-      setAttachment({ title: result.title, documentText: result.documentText, truncated: result.truncated });
+      setAttachment({ title: result.title, ready: true });
+      setChatId(result.chatId);
+      setFileTitle(result.title);
     } catch (reason) {
       if (requestId === uploadRequestId.current) { setAttachment(null); setError(errorMessage(reason, "We could not read this document. Try another file.")); }
     } finally {
@@ -218,7 +225,6 @@ export function LearnWithAI({ onTakeQuiz, theoryMode = false }: { onTakeQuiz?: (
     setActiveTopic(topic);
     setFileTitle("");
     setDocumentText("");
-    setTruncated(false);
     // Keep the student's exact intent visible in the conversation. The server
     // receives the same text and decides how to respond safely.
     setMessages([{ role: "user", content: topic }]);
@@ -245,48 +251,26 @@ export function LearnWithAI({ onTakeQuiz, theoryMode = false }: { onTakeQuiz?: (
   async function sendQuestion(event?: FormEvent, suggestion?: string) {
     event?.preventDefault();
     const asked = (suggestion ?? question).trim();
-    if (!asked || (!attachment?.documentText && !documentText && !activeTopic) || uploading || busy) return;
+    if (!asked || (!attachment?.ready && !documentText && !activeTopic && !(chatId && fileTitle)) || uploading || busy) return;
     // Keep every turn within the backend's request validation limit. Tutor
     // replies can be longer than that after streaming a full explanation.
     const history = messages.slice(-20).map((message) => ({ ...message, content: message.content.slice(0, 2000) }));
-    const makeQuiz = !theoryMode && /\b(?:create|make|generate|build|prepare)\b.{0,45}\b(?:quiz|test|multiple.choice questions?)\b|\bquiz\b.{0,45}\b(?:create|make|generate|build|prepare)\b/i.test(asked);
-    const quizSource = attachment?.documentText ?? documentText ?? (activeTopic ? `Topic: ${activeTopic}\n\nCreate a practice quiz that assesses its key concepts, definitions, processes, and applications. Student request: ${asked}` : "");
     setQuestion(""); setError(""); setBusy(true);
-    setMessages((current) => [...current, { role: "user", content: asked, ...(attachment?.documentText ? { attachmentName: attachment.title } : {}) }]);
-    let createdQuizSet: GeneratedSet | undefined;
+    setMessages((current) => [...current, { role: "user", content: asked, ...(attachment?.ready ? { attachmentName: attachment.title } : {}) }]);
     try {
       setMessages((current) => [...current, { role: "assistant", content: "" }]);
-      const quizSet = makeQuiz ? await generateStudySetFromText({
-        documentText: quizSource,
-        title: attachment?.title ?? fileTitle ?? activeTopic ?? "Study material",
-        type: "QUIZ",
-        length: 10,
-        timePerQuestion: 60,
-      }) : undefined;
-      createdQuizSet = quizSet;
       const tutorQuestion = theoryMode
         ? `${asked}\n\nContinue in theory examiner mode: assess my answer to the previous open-ended question, briefly explain what is correct or missing, then ask exactly one next question. If this is my first answer, ask one question based on the topic or attached material. Do not give away the answer before I respond.`
         : asked;
-      const result = await askLearnTutor({ documentText: attachment?.documentText ?? (documentText || undefined), documentName: attachment?.title ?? (fileTitle || undefined), appendDocument: Boolean(attachment?.documentText && chatId && documentText), attachmentName: attachment?.documentText ? attachment.title : undefined, topic: activeTopic || undefined, question: tutorQuestion, history, chatId, quizSetId: quizSet?.id }, (chunk) => setMessages((current) => current.map((message, index) => index === current.length - 1 && message.role === "assistant" ? { ...message, content: message.content + chunk } : message)));
-      if (quizSet) setMessages((current) => current.map((message, index) => index === current.length - 1 && message.role === "assistant" ? { ...message, quizSet } : message));
+      const result = await askLearnTutor({ documentText: documentText || undefined, documentName: attachment?.title ?? (fileTitle || undefined), topic: activeTopic || undefined, question: tutorQuestion, history, chatId }, (chunk) => setMessages((current) => current.map((message, index) => index === current.length - 1 && message.role === "assistant" ? { ...message, content: message.content + chunk } : message)));
       setChatId(result.chatId);
-      if (attachment?.documentText) {
-        setDocumentText(documentText ? `${documentText}\n\n[Additional document: ${attachment.title}]\n${attachment.documentText}` : attachment.documentText);
-        setFileTitle(fileTitle ? `${fileTitle}, ${attachment.title}`.slice(0, 255) : attachment.title);
-        setTruncated((documentText ? truncated : false) || Boolean(attachment.truncated));
-        setAttachment(null);
-      }
+      if (attachment?.ready) setAttachment(null);
       void listLearnChats().then(({ chats }) => setSavedChats(chats)).catch(() => undefined);
       setQuota(result.quota);
     } catch (reason) {
-      if (createdQuizSet) {
-        setMessages((current) => [...current.slice(0, -1), { role: "assistant", content: "Your quiz is ready. I could not finish the chat reply, but you can take it or download the PDF below.", quizSet: createdQuizSet }]);
-        setError("");
-      } else {
-        setMessages((current) => current.slice(0, -1).filter((message, index, all) => !(index === all.length - 1 && message.role === "user")));
-        setQuestion(asked);
-        setError(errorMessage(reason, "Your tutor could not answer just now. Please try again."));
-      }
+      setMessages((current) => current.slice(0, -1).filter((message, index, all) => !(index === all.length - 1 && message.role === "user")));
+      setQuestion(asked);
+      setError(errorMessage(reason, "Your tutor could not answer just now. Please try again."));
     } finally { setBusy(false); }
   }
 
@@ -304,29 +288,37 @@ export function LearnWithAI({ onTakeQuiz, theoryMode = false }: { onTakeQuiz?: (
 
   return (
     <main
-      className={`learn-chat-page flex min-h-[calc(100dvh-64px)] justify-center gap-16 px-[clamp(10px,3vw,24px)] ${dragging ? "bg-pale" : "bg-wash"}`}
+      className={`learn-chat-page flex h-[calc(100dvh-64px)] min-h-0 justify-start gap-10 overflow-hidden px-[clamp(10px,2vw,20px)] max-480:h-[calc(100dvh-60px)] ${dragging ? "bg-pale" : "bg-wash"}`}
       onDragOver={(event) => { event.preventDefault(); setDragging(true); }}
       onDragLeave={() => setDragging(false)}
       onDrop={onDrop}
     >
-      <aside className="sticky top-64 flex h-[calc(100dvh-64px)] w-[210px] shrink-0 self-start flex-col border-r border-line py-20 max-480:top-60 max-480:h-[calc(100dvh-60px)] max-760:hidden" aria-label="Past chats">
-        <button className="mb-16 flex min-h-40 items-center justify-center gap-7 rounded-10 border border-line bg-white px-10 text-12 font-semibold text-ink hover:border-brand hover:text-brand" onClick={startNewChat}><RotateCcw size={14} /> New chat</button>
-        <h2 className="mb-8 px-5 text-12 font-bold uppercase tracking-[.08em] text-muted">Recent chats</h2>
-        <nav className="flex min-h-0 flex-col gap-4 overflow-y-auto">
-          {savedChats.map((chat) => <button key={chat.id} onClick={() => void openSavedChat(chat.id)} className={`rounded-9 border-2 border-line px-9 py-8 text-left transition-colors hover:border-brand hover:bg-white ${chat.id === chatId ? "bg-white text-brand shadow-sm" : "text-ink"}`}>
-            <span className="block truncate text-13 font-semibold">{chat.title}</span>
-            <span className="mt-3 block truncate text-12 text-muted">{chat.preview || "No messages yet"}</span>
+      <aside className={`learn-history sticky top-64 flex h-[calc(100dvh-64px)] shrink-0 self-start flex-col border-r border-line py-16 transition-[width] duration-200 max-480:top-60 max-480:h-[calc(100dvh-60px)] max-760:hidden ${historyOpen ? "w-[220px]" : "w-[42px] items-center"}`} aria-label="Study history">
+        {historyOpen ? <>
+        <div className="mb-18 flex items-center gap-6">
+          <button className="learn-history-new flex min-h-38 min-w-0 flex-1 items-center justify-center gap-7 rounded-10 border border-line bg-white px-8 text-12 font-semibold text-ink hover:border-brand hover:text-brand" onClick={startNewChat}><RotateCcw size={14} /> New chat</button>
+          <button className="learn-history-toggle" type="button" aria-label="Close study history" title="Close study history" aria-expanded="true" onClick={() => setHistoryOpen(false)}><PanelLeftClose size={18} strokeWidth={2.1} /></button>
+        </div>
+        <div className="learn-history-heading mb-10 flex items-center justify-between px-5">
+          <div><h2 className="m-0 text-13 font-bold tracking-[-.02em] text-ink">Study history</h2><p className="mb-0 mt-3 text-10 text-muted">Pick up where you left off</p></div>
+          <span className="learn-history-count">{savedChats.length}</span>
+        </div>
+        <nav className="learn-history-list flex min-h-0 flex-col gap-5 overflow-y-auto" aria-label="Recent study chats">
+          {savedChats.map((chat) => <button key={chat.id} aria-current={chat.id === chatId ? "page" : undefined} onClick={() => void openSavedChat(chat.id)} className={`learn-history-item text-left transition-colors ${chat.id === chatId ? "is-active" : ""}`}>
+            <span className="learn-history-item-title block truncate">{formatLearnChatTitle(chat.title)}</span>
+            <span className="learn-history-item-preview mt-4 block truncate">{chat.preview || "No messages yet"}</span>
           </button>)}
-          {!savedChats.length && <p className="px-5 text-10 leading-150 text-muted">Your chats will appear here.</p>}
+          {!savedChats.length && <p className="learn-history-empty">Your study chats will appear here.</p>}
         </nav>
+        </> : <button className="learn-history-toggle" type="button" aria-label="Open study history" title="Open study history" aria-expanded="false" onClick={() => setHistoryOpen(true)}><PanelLeftOpen size={18} strokeWidth={2.1} /></button>}
       </aside>
-      <section className="flex w-full max-w-[820px] flex-1 flex-col px-[clamp(10px,2vw,18px)]">
-        <details className="sticky top-64 z-10 mb-8 rounded-10 border border-line bg-white px-11 py-8 max-480:top-60 md:hidden">
-          <summary className="cursor-pointer text-11 font-semibold text-ink">Past chats ({savedChats.length})</summary>
+      <section className="flex h-full w-full min-h-0 max-w-none min-w-0 flex-1 flex-col overflow-hidden px-[clamp(10px,2vw,18px)]">
+        <details className="learn-history-mobile sticky top-64 z-10 mb-8 rounded-10 border border-line bg-white px-11 py-8 max-480:top-60 md:hidden">
+          <summary className="cursor-pointer text-11 font-semibold text-ink">Study history ({savedChats.length})</summary>
           <div className="mt-8 flex max-h-180 flex-col gap-4 overflow-y-auto">
             <button className="rounded-8 px-8 py-7 text-left text-11 font-semibold text-brand hover:bg-pale" onClick={startNewChat}>＋ New chat</button>
             {savedChats.map((chat) => <button key={chat.id} onClick={() => void openSavedChat(chat.id)} className="rounded-8 border-2 border-line px-8 py-7 text-left hover:border-brand hover:bg-pale">
-              <span className="block truncate text-11 font-semibold text-ink">{chat.title}</span>
+              <span className="block truncate text-11 font-semibold text-ink">{formatLearnChatTitle(chat.title)}</span>
               <span className="block truncate text-10 text-muted">{chat.preview}</span>
             </button>)}
           </div>
@@ -334,11 +326,11 @@ export function LearnWithAI({ onTakeQuiz, theoryMode = false }: { onTakeQuiz?: (
         {sessionTitle && <div className="learn-session-context">
         <div className="flex min-w-0 items-center gap-9">
             <span className="grid size-30 shrink-0 place-items-center rounded-9 bg-pale text-brand">{isTopicSession ? <Lightbulb size={15} /> : <FileText size={15} />}</span>
-            <div className="min-w-0"><strong className="block truncate text-13 text-ink">{sessionTitle}</strong><small className="block truncate text-11 text-muted">{truncated ? "Using the first section of your document" : "Private study session"}</small></div>
+            <div className="min-w-0"><strong className="block truncate text-13 text-ink">{sessionTitle}</strong><small className="block truncate text-11 text-muted">Private study session</small></div>
           </div>
           <div className="flex shrink-0 items-center gap-8">{quota && <span className="rounded-full bg-pale px-10 py-7 text-12 font-semibold text-brand">{quota.remaining} credits</span>}<button className="inline-flex min-h-40 shrink-0 items-center gap-6 rounded-9 border border-line bg-white px-10 py-8 text-12 font-semibold text-muted hover:border-brand hover:text-brand" onClick={resetSession}><RotateCcw size={14} /> New chat</button></div>
         </div>}
-        <div className={`flex-1 overflow-y-auto py-[clamp(28px,8vh,80px)] ${messages.length ? "content-start" : "grid place-items-center"}`} aria-live="polite">
+        <div className={`min-h-0 flex-1 overflow-y-auto overscroll-contain py-[clamp(28px,8vh,80px)] ${messages.length ? "content-start" : "grid place-items-center"}`} aria-live="polite">
           {!sessionTitle ? (
             <div className="w-full max-w-[610px] text-center">
               <span className="mx-auto mb-18 grid size-56 place-items-center rounded-18 border border-line bg-white text-brand shadow-card"><Lightbulb size={25} /></span>
@@ -347,7 +339,7 @@ export function LearnWithAI({ onTakeQuiz, theoryMode = false }: { onTakeQuiz?: (
               <button className="mt-14 inline-flex min-h-40 items-center gap-7 text-13 font-semibold text-brand hover:underline" type="button" disabled={uploading} onClick={() => fileInput.current?.click()}><Paperclip size={16} /> {uploading ? "Reading your document..." : "Attach a PDF or DOCX"}</button>
             </div>
           ) : (
-            <div className="w-full space-y-20">
+            <div className="w-full space-y-14">
               {messages.map((message, index) => ({ message, index })).filter(({ message }) => !(busy && message.role === "assistant" && !message.content)).map(({ message, index }) => (
                 <article key={`${index}-${message.role}`} className={`flex items-start gap-10 ${message.role === "user" ? "justify-end" : ""}`}>
                   {message.role === "assistant" && <span className="grid size-30 shrink-0 place-items-center rounded-10 bg-pale text-brand"><Sparkles size={14} /></span>}
@@ -356,12 +348,6 @@ export function LearnWithAI({ onTakeQuiz, theoryMode = false }: { onTakeQuiz?: (
                     <div className={`learn-chat-message whitespace-pre-line break-words ${message.role === "user" ? "rounded-14 bg-brand px-14 py-10 text-white" : "pt-5 text-ink"}`}>
                       {message.role === "assistant" ? renderTutorText(message.content) : message.content}
                     </div>
-                    {message.role === "assistant" && message.quizSet && <div className="learn-quiz-card">
-                      <span className="grid size-38 shrink-0 place-items-center rounded-10 bg-pale text-brand"><FileText size={18} /></span>
-                      <div className="min-w-0 flex-1"><strong className="block truncate text-13 text-ink">{message.quizSet.title}</strong><span className="mt-3 block text-11 text-muted">{message.quizSet.items.length}-question quiz · Interactive quiz and PDF</span></div>
-                      {onTakeQuiz && <button type="button" onClick={() => onTakeQuiz(message.quizSet!)}><Play size={15} /> Take quiz</button>}
-                      <button type="button" onClick={() => downloadQuestionPaperPdf(message.quizSet!.title, message.quizSet!)}><Download size={15} /> Download PDF</button>
-                    </div>}
                   </div>
                 </article>
               ))}
@@ -371,14 +357,13 @@ export function LearnWithAI({ onTakeQuiz, theoryMode = false }: { onTakeQuiz?: (
           )}
         </div>
 
-        {sessionTitle && messages.length <= 1 && <div className="flex flex-wrap gap-8 pb-12"><span className="w-full text-12 text-muted">Try asking</span>{suggestions.map((item) => <button className="min-h-40 rounded-full border border-line bg-white px-12 py-8 text-12 font-semibold text-brand hover:border-brand" key={item} disabled={busy} onClick={() => void sendQuestion(undefined, item)}>{item}<ArrowUp className="ml-5 inline" size={13} /></button>)}</div>}
         {error && <p className="m-0 pb-9 text-14 text-danger">{error}</p>}
 
         <form className="learn-chat-composer sticky bottom-0 mb-8 grid grid-cols-[auto_1fr_auto] items-end gap-8 rounded-15 border border-line bg-white px-12 py-10 shadow-card focus-within:border-outline focus-within:shadow-focus" onSubmit={(event) => sessionTitle ? void sendQuestion(event) : void startTopicSession(event)}>
-          {attachment && <div className="col-span-3 flex min-w-0 items-center gap-9 rounded-9 bg-pale px-12 py-10 text-13 text-ink" role="status"><FileText size={17} className="shrink-0 text-brand" /><span className="min-w-0 flex-1 truncate">{attachment.title}</span><span className="shrink-0 text-12 text-muted">{uploading ? "Uploading…" : attachment.documentText ? "Ready" : "Preparing…"}</span><button type="button" className="grid size-32 shrink-0 place-items-center rounded-6 text-muted hover:bg-white hover:text-ink disabled:opacity-40" aria-label="Remove attached document" disabled={uploading} onClick={() => { uploadRequestId.current += 1; setAttachment(null); }}><span aria-hidden="true">×</span></button></div>}
+          {attachment && <div className="col-span-3 flex min-w-0 items-center gap-9 rounded-9 bg-pale px-12 py-10 text-13 text-ink" role="status"><FileText size={17} className="shrink-0 text-brand" /><span className="min-w-0 flex-1 truncate">{attachment.title}</span><span className="shrink-0 text-12 text-muted">{uploading ? "Uploading…" : attachment.ready ? "Ready" : "Preparing…"}</span></div>}
           <button className="grid size-40 max-760:size-44 place-items-center rounded-10 text-muted hover:bg-pale hover:text-brand" type="button" aria-label="Attach a document" disabled={uploading || Boolean(attachment)} onClick={() => fileInput.current?.click()}><Paperclip size={19} /></button>
           <textarea className="learn-chat-input max-h-140 min-h-40 resize-none border-0 bg-transparent py-8 text-16 leading-150 text-ink outline-0 placeholder:text-muted" rows={1} value={sessionTitle ? question : topicInput} onChange={(event) => sessionTitle ? setQuestion(event.target.value) : setTopicInput(event.target.value)} onKeyDown={sessionTitle ? onComposerKeyDown : undefined} placeholder={sessionTitle ? (isTopicSession ? `${theoryMode ? "Answer or ask about" : "Ask about"} ${activeTopic}...` : "Ask a question about your document...") : (theoryMode ? "Enter a topic to be quizzed on..." : "Start with a topic...")} disabled={busy} aria-label={sessionTitle ? "Ask your AI tutor" : "Topic to learn"} aria-keyshortcuts={sessionTitle ? "Enter" : undefined} />
-          <button className="grid size-40 max-760:size-44 place-items-center rounded-10 bg-brand text-white disabled:cursor-not-allowed disabled:opacity-40" type="submit" aria-label={sessionTitle ? "Send question" : "Start learning"} disabled={sessionTitle ? (!question.trim() || busy || uploading || (!attachment?.documentText && !documentText && !activeTopic)) : topicInput.trim().length < 2}><ArrowUp size={19} /></button>
+          <button className="grid size-40 max-760:size-44 place-items-center rounded-10 bg-brand text-white disabled:cursor-not-allowed disabled:opacity-40" type="submit" aria-label={sessionTitle ? "Send question" : "Start learning"} disabled={sessionTitle ? (!question.trim() || busy || uploading || (!attachment?.ready && !documentText && !activeTopic && !(chatId && fileTitle))) : topicInput.trim().length < 2}><ArrowUp size={19} /></button>
         </form>
         <p className="mb-14 text-center text-12 text-muted">AI can make mistakes. Check important details against your original material.</p>
         <input ref={fileInput} className="hidden" type="file" accept="application/pdf,.pdf,application/vnd.openxmlformats-officedocument.wordprocessingml.document,.docx" onChange={(event) => void chooseFile(event.target.files?.[0])} />

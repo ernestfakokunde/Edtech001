@@ -449,20 +449,20 @@ export async function listLearnChats() {
 export async function getLearnChat(id: string) {
   return request<{ chat: SavedLearnChat & { topic: string | null; documentName: string | null; documentText: string | null; messages: LearnChatMessage[] } }>(`/api/learn/history/${encodeURIComponent(id)}`, { method: "GET" })
 }
-export async function uploadLearnDocument(file: File): Promise<{ title: string; documentText: string; truncated: boolean }> {
+export async function uploadLearnDocument(file: File, chatId?: string): Promise<{ title: string; chatId: string }> {
   const problem = uploadFileProblem(file)
   if (problem) throw new Error(problem)
   if (!/\.(pdf|docx)$/i.test(file.name)) throw new Error("Learn with AI supports PDF and DOCX files.")
-  const makeForm = () => { const form = new FormData(); form.append("file", file); return form }
+  const makeForm = () => { const form = new FormData(); form.append("file", file); if (chatId) form.append("chatId", chatId); return form }
   const send = async () => fetchWithOfflineMessage(`${API_URL}/api/learn/document`, {
     method: "POST", credentials: "include", body: makeForm(), headers: { [CSRF_HEADER]: await getCsrfToken() },
   }, UPLOAD_INTERRUPTED_HINT)
   let response = await send()
   if (response.status === 403) { csrfToken = null; response = await send() }
-  const body = await response.json().catch(() => ({})) as { title?: string; documentText?: string; truncated?: boolean; message?: string }
+  const body = await response.json().catch(() => ({})) as { title?: string; chatId?: string; message?: string }
   if (!response.ok) throw apiError(response, body.message)
-  if (!body.documentText || !body.title) throw new Error("We could not read this document. Try another file.")
-  return { title: body.title, documentText: body.documentText, truncated: Boolean(body.truncated) }
+  if (!body.chatId || !body.title) throw new Error("We could not read this document. Try another file.")
+  return { title: body.title, chatId: body.chatId }
 }
 export async function askLearnTutor(
   input: { documentText?: string; documentName?: string; appendDocument?: boolean; attachmentName?: string; topic?: string; question: string; history: LearnChatMessage[]; chatId?: string; quizSetId?: string },

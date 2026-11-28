@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState, type ReactNode } from "react";
-import { ArrowUpRight, BookOpen, Gift, History, LayoutDashboard, LogOut, Mail, Menu, MessageCircle, ShieldCheck, Sparkles, Trophy, UserRound, X } from "lucide-react";
+import { ArrowUpRight, BookOpen, Gift, History, LayoutDashboard, LogOut, Mail, Menu, MessageCircle, PanelLeftClose, PanelLeftOpen, ShieldCheck, Sparkles, Trophy, UserRound, X } from "lucide-react";
 import { BrandLogo } from "./BrandLogo";
 import type { Route } from "../types";
 import { resendVerificationEmail, type AuthProfile } from "../lib/api";
@@ -240,24 +240,30 @@ function navActive(item: UserNavItem, route: Route, sub: string) {
   return true;
 }
 
-function UserSidebar({ route, sub, profile, isAdmin, open, onClose, onLogout }: {
+function UserSidebar({ route, sub, profile, isAdmin, open, collapsed, onToggleCollapsed, onClose, onLogout }: {
   route: Route;
   sub: string;
   profile: ProfileIdentity;
   isAdmin: boolean;
   open: boolean;
+  collapsed: boolean;
+  onToggleCollapsed: () => void;
   onClose: () => void;
   onLogout: () => void;
 }) {
   const items = USER_NAV.filter((item) => item.key !== "profile" && (!item.adminOnly || isAdmin));
   return (
     <aside
+      id="user-sidebar"
       aria-label="Student navigation"
       className={`user-sidebar font-inter antialiased fixed inset-y-0 left-0 z-40 flex w-[216px] flex-col border-r border-line bg-white transition-transform duration-200 max-1020:w-[min(288px,calc(100vw-24px))] ${open ? "translate-x-0" : "max-1020:-translate-x-full"}`}
     >
-      <div className="flex h-56 items-center gap-11 border-b border-line px-15">
+      <div className="user-sidebar-brand flex h-56 items-center gap-11 border-b border-line px-15">
         <BrandLogo className="h-27" />
         <span className="flex-1" />
+        <button className="user-sidebar-desktop-toggle h-30 w-30 shrink-0 place-items-center rounded-8 text-muted hover:bg-pale hover:text-brand" type="button" aria-controls="user-sidebar" aria-label={collapsed ? "Expand sidebar" : "Collapse sidebar"} title={collapsed ? "Expand sidebar" : "Collapse sidebar"} aria-expanded={!collapsed} onClick={onToggleCollapsed}>
+          {collapsed ? <PanelLeftOpen size={18} strokeWidth={2.1} /> : <PanelLeftClose size={18} strokeWidth={2.1} />}
+        </button>
         <button className="hidden h-40 w-40 shrink-0 place-items-center rounded-10 text-muted hover:bg-pale hover:text-ink max-1020:grid" aria-label="Close navigation" onClick={onClose}>
           <X size={16} />
         </button>
@@ -273,6 +279,8 @@ function UserSidebar({ route, sub, profile, isAdmin, open, onClose, onLogout }: 
                 <button
                   key={item.key}
                   aria-current={active ? "page" : undefined}
+                  aria-label={item.label}
+                  title={item.label}
                   className={`${userNavBase} min-h-44 touch-manipulation ${active ? userNavActive : userNavIdle}`}
                   onClick={() => { go(item.hash); onClose(); }}
                 >
@@ -286,12 +294,12 @@ function UserSidebar({ route, sub, profile, isAdmin, open, onClose, onLogout }: 
       </nav>
 
       <div className="user-sidebar-footer grid gap-5 border-t border-line p-10">
-        <button className="user-sidebar-profile" onClick={() => { go("profile"); onClose(); }}>
+        <button className="user-sidebar-profile" aria-label="Profile settings" title="Profile settings" onClick={() => { go("profile"); onClose(); }}>
           <span className="user-sidebar-avatar">{initialsOf(profile)}</span>
           <span className="min-w-0 flex-1"><strong>{displayNameOf(profile)}</strong><small>{planLabel(profile)}</small></span>
           <UserRound size={14} />
         </button>
-        <button className="user-sidebar-signout min-h-44" onClick={onLogout}>
+        <button className="user-sidebar-signout min-h-44" aria-label="Sign out" title="Sign out" onClick={onLogout}>
           <LogOut size={15} /><span>Sign out</span>
         </button>
       </div>
@@ -388,6 +396,7 @@ export function UserShell({ route, sub, profile, isAdmin, onLogout, children }: 
   children: ReactNode;
 }) {
   const [open, setOpen] = useState(false);
+  const [sidebarCollapsed, setSidebarCollapsed] = useState(false);
   const [profileMenuOpen, setProfileMenuOpen] = useState(false);
   const profileMenuRef = useRef<HTMLDivElement>(null);
   // Any navigation closes the drawer so a tap on a nav item reveals the page.
@@ -408,7 +417,7 @@ export function UserShell({ route, sub, profile, isAdmin, onLogout, children }: 
   }, []);
 
   return (
-    <div className="user-app-shell min-h-screen">
+    <div className={`user-app-shell min-h-screen ${sidebarCollapsed ? "sidebar-collapsed" : ""}`}>
       {open && <button className="fixed inset-0 z-30 hidden bg-backdrop max-1020:block" aria-label="Close navigation" onClick={() => setOpen(false)} />}
       <UserSidebar
         route={route}
@@ -416,12 +425,14 @@ export function UserShell({ route, sub, profile, isAdmin, onLogout, children }: 
         profile={profile}
         isAdmin={isAdmin}
         open={open}
+        collapsed={sidebarCollapsed}
+        onToggleCollapsed={() => setSidebarCollapsed((value) => !value)}
         onClose={() => setOpen(false)}
         onLogout={onLogout}
       />
-      <div className="user-shell-content ml-[216px] min-h-screen max-1020:ml-0">
+      <div className={`user-shell-content min-h-screen max-1020:ml-0 ${sidebarCollapsed ? "ml-[88px]" : "ml-[216px]"}`}>
         <header className="user-topbar sticky top-0 z-20 flex h-64 items-center gap-10 border-b border-line bg-white px-18 max-480:h-60 max-480:px-12">
-          <button className="hidden h-44 w-44 shrink-0 place-items-center rounded-10 border border-line bg-white text-muted max-1020:grid" aria-label="Open navigation" onClick={() => setOpen(true)}>
+          <button className="hidden h-44 w-44 shrink-0 place-items-center rounded-10 border border-line bg-white text-muted max-1020:grid" aria-controls="user-sidebar" aria-expanded={open} aria-label="Open navigation" onClick={() => setOpen(true)}>
             <Menu size={18} />
           </button>
           <div className="ml-12 flex min-w-0 items-center gap-9">

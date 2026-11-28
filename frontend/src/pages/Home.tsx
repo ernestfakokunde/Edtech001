@@ -63,13 +63,13 @@ export function Home() {
         <div className="grid grid-cols-[40px_1fr] content-start gap-x-12 [&>span]:row-span-2 [&>span]:grid [&>span]:size-40 [&>span]:place-items-center [&>span]:rounded-12 [&>span]:bg-pale [&>span]:text-brand [&>strong]:self-end [&>strong]:font-grotesk [&>strong]:text-14 [&>strong]:text-ink [&>p]:mt-5 [&>p]:text-12 [&>p]:leading-155 [&>p]:text-muted"><span><Brain size={19} /></span><strong>Understand as you revise</strong><p>Get clear explanations and practice questions with AI.</p></div>
         <div className="grid grid-cols-[40px_1fr] content-start gap-x-12 [&>span]:row-span-2 [&>span]:grid [&>span]:size-40 [&>span]:place-items-center [&>span]:rounded-12 [&>span]:bg-pale [&>span]:text-brand [&>strong]:self-end [&>strong]:font-grotesk [&>strong]:text-14 [&>strong]:text-ink [&>p]:mt-5 [&>p]:text-12 [&>p]:leading-155 [&>p]:text-muted"><span><Clock3 size={19} /></span><strong>Make progress your way</strong><p>Practise with flashcards or take a focused quiz.</p></div>
       </section>
-      <section className="mx-auto max-w-[1180px] rounded-[22px] bg-[#edf5ff] px-[clamp(24px,5vw,58px)] py-62">
+      <section className="home-path-picker mx-auto max-w-[1180px] rounded-[22px] bg-[#edf5ff] px-[clamp(24px,5vw,58px)] py-62">
         <div className="mb-34 text-center [&_h2]:mb-10 [&_h2]:font-grotesk [&_h2]:text-[clamp(30px,4vw,42px)] [&_h2]:font-bold [&_h2]:tracking-[-.055em] [&_p:last-child]:text-13 [&_p:last-child]:leading-160 [&_p:last-child]:text-muted">
           <p className="eyebrow mb-17 flex items-center gap-8 text-10 font-bold uppercase tracking-[.13em] text-brand mb-8 justify-center text-[#2563eb]">Two ways in</p>
           <h2 className="mb-24 text-[clamp(30px,4vw,42px)] font-grotesk font-bold tracking-[-.055em] text-ink">Start with what you have.</h2>
         </div>
         <div className="grid grid-cols-2 gap-14 max-760:grid-cols-1">
-          <button className="relative grid min-h-205 content-start gap-12 rounded-16 border border-[#dbe7f8] bg-white p-24 text-left shadow-[0_10px_24px_#2563eb08] transition hover:border-[#93c5fd] hover:shadow-[0_14px_28px_#2563eb12] [&>strong]:font-grotesk [&>strong]:text-16 [&>strong]:font-bold [&>strong]:text-ink [&>p]:m-0 [&>p]:text-12 [&>p]:leading-160 [&>p]:text-muted [&>svg]:text-brand">
+          <button className="home-path-card relative grid min-h-205 content-start gap-12 rounded-16 border border-[#dbe7f8] bg-white p-24 text-left shadow-[0_10px_24px_#2563eb08] transition hover:border-[#93c5fd] hover:shadow-[0_14px_28px_#2563eb12] [&>strong]:font-grotesk [&>strong]:text-16 [&>strong]:font-bold [&>strong]:text-ink [&>p]:m-0 [&>p]:text-12 [&>p]:leading-160 [&>p]:text-muted [&>svg]:text-brand">
             <span className="text-12 font-extrabold text-[#2563eb]">01</span>
             <strong>Learn with AI</strong>
             <p>
@@ -78,7 +78,7 @@ export function Home() {
             </p>
             <ArrowRight size={17} />
           </button>
-          <button className="relative grid min-h-205 content-start gap-12 rounded-16 border border-[#dbe7f8] bg-white p-24 text-left shadow-[0_10px_24px_#2563eb08] transition hover:border-[#93c5fd] hover:shadow-[0_14px_28px_#2563eb12] [&>strong]:font-grotesk [&>strong]:text-16 [&>strong]:font-bold [&>strong]:text-ink [&>p]:m-0 [&>p]:text-12 [&>p]:leading-160 [&>p]:text-muted [&>svg]:text-brand">
+          <button className="home-path-card relative grid min-h-205 content-start gap-12 rounded-16 border border-[#dbe7f8] bg-white p-24 text-left shadow-[0_10px_24px_#2563eb08] transition hover:border-[#93c5fd] hover:shadow-[0_14px_28px_#2563eb12] [&>strong]:font-grotesk [&>strong]:text-16 [&>strong]:font-bold [&>strong]:text-ink [&>p]:m-0 [&>p]:text-12 [&>p]:leading-160 [&>p]:text-muted [&>svg]:text-brand">
             <span className="text-12 font-extrabold text-[#2563eb]">02</span>
             <strong>My course</strong>
             <p>
@@ -87,7 +87,7 @@ export function Home() {
             </p>
             <ArrowRight size={17} />
           </button>
-          <button className="relative grid min-h-205 content-start gap-12 rounded-16 border border-[#dbe7f8] bg-white p-24 text-left shadow-[0_10px_24px_#2563eb08] transition hover:border-[#93c5fd] hover:shadow-[0_14px_28px_#2563eb12] [&>strong]:font-grotesk [&>strong]:text-16 [&>strong]:font-bold [&>strong]:text-ink [&>p]:m-0 [&>p]:text-12 [&>p]:leading-160 [&>p]:text-muted [&>svg]:text-brand">
+          <button className="home-path-card relative grid min-h-205 content-start gap-12 rounded-16 border border-[#dbe7f8] bg-white p-24 text-left shadow-[0_10px_24px_#2563eb08] transition hover:border-[#93c5fd] hover:shadow-[0_14px_28px_#2563eb12] [&>strong]:font-grotesk [&>strong]:text-16 [&>strong]:font-bold [&>strong]:text-ink [&>p]:m-0 [&>p]:text-12 [&>p]:leading-160 [&>p]:text-muted [&>svg]:text-brand">
             <span className="text-12 font-extrabold text-[#2563eb]">03</span>
             <strong>Create a study set</strong>
             <p>

@@ -55,9 +55,9 @@ app.use(cors({
   origin: (origin, callback) => callback(null, !origin || allowedFrontendOrigins.some((matches) => matches(origin))),
   credentials: true,
 }))
-// Learn with AI sends extracted PDF text (up to 60k characters) alongside each
-// chat turn, so allow a bounded payload above Express's 100kb default.
-app.use(express.json({ limit: '1mb' }))
+// Keep room for bounded legacy study-document requests; current document lessons
+// store their extracted sections server-side and send only short chat turns.
+app.use(express.json({ limit: '2mb' }))
 app.use(cookieParser())
 app.use(requireCsrf)
 

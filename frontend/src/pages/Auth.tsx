@@ -202,7 +202,7 @@ export function AuthPage({ mode, onAuthenticated, notice = "" }: { mode: "login"
           </p>
         </div>
       </section>
-      <aside className="auth-visual-panel relative flex min-h-screen flex-col justify-between overflow-hidden p-[clamp(28px,5vw,72px)] max-1020:min-h-0 max-1020:gap-42 max-1020:p-26" style={{ backgroundImage: `linear-gradient(180deg, rgba(23,16,37,.12) 0%, rgba(23,16,37,.12) 35%, rgba(23,16,37,.86) 100%), linear-gradient(135deg, rgba(79,45,119,.18), rgba(32,24,50,.22)), url(${authStudyImage})` }}>
+      <aside className="auth-visual-panel relative flex min-h-screen flex-col justify-between overflow-hidden p-[clamp(28px,5vw,72px)] max-1020:min-h-0 max-1020:gap-42 max-1020:p-26" style={{ backgroundImage: `url(${authStudyImage})` }}>
         <button className="wordmark flex items-center gap-10 self-start font-grotesk text-18 font-bold" onClick={() => go("home")}>
           <BrandLogo />
         </button>
