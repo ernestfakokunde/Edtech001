@@ -1,5 +1,5 @@
 import { Fragment, useEffect, useRef, useState, type DragEvent, type FormEvent, type KeyboardEvent, type ReactNode } from "react";
-import { ArrowUp, Check, Copy, FileText, Lightbulb, Paperclip, PanelLeftClose, PanelLeftOpen, RotateCcw, Sparkles } from "lucide-react";
+import { ArrowUp, BookOpen, Check, ChevronDown, Copy, FileText, Lightbulb, Paperclip, PanelLeftClose, PanelLeftOpen, RotateCcw } from "lucide-react";
 import ReactMarkdown from "react-markdown";
 import rehypeHighlight from "rehype-highlight";
 import "highlight.js/styles/github-dark.css";
@@ -381,7 +381,10 @@ export function LearnWithAI({ theoryMode = false }: { theoryMode?: boolean }) {
           <div className="flex shrink-0 items-center gap-8">{quota && <span className="rounded-full bg-pale px-10 py-7 text-12 font-semibold text-brand">{quota.remaining} credits</span>}<button className="inline-flex min-h-40 shrink-0 items-center gap-6 rounded-9 border border-line bg-white px-10 py-8 text-12 font-semibold text-muted hover:border-brand hover:text-brand" onClick={resetSession}><RotateCcw size={14} /> New chat</button></div>
         </div>}
         <details className="learn-history-mobile mb-8 rounded-10 border border-line bg-white px-11 py-8 md:hidden">
-          <summary className="cursor-pointer text-11 font-semibold text-ink">Study history ({savedChats.length})</summary>
+          <summary className="learn-history-mobile-trigger cursor-pointer text-12 font-semibold text-ink">
+            <span>Study history</span>
+            <span className="learn-history-mobile-meta">{savedChats.length} chats <ChevronDown size={15} aria-hidden="true" /></span>
+          </summary>
           <div className="mt-8 flex max-h-180 flex-col gap-4 overflow-y-auto">
             <button className="rounded-8 px-8 py-7 text-left text-11 font-semibold text-brand hover:bg-pale" onClick={startNewChat}>＋ New chat</button>
             {savedChats.map((chat) => <button key={chat.id} onClick={() => void openSavedChat(chat.id)} className="rounded-8 border-2 border-line px-8 py-7 text-left hover:border-brand hover:bg-pale">
@@ -402,7 +405,7 @@ export function LearnWithAI({ theoryMode = false }: { theoryMode?: boolean }) {
             <div className="w-full space-y-14">
               {messages.map((message, index) => ({ message, index })).filter(({ message }) => !(busy && message.role === "assistant" && !message.content)).map(({ message, index }) => (
                 <article key={`${index}-${message.role}`} className={`flex items-start gap-10 ${message.role === "user" ? "justify-end" : ""}`}>
-                  {message.role === "assistant" && <span className="grid size-30 shrink-0 place-items-center rounded-10 bg-pale text-brand"><Sparkles size={14} /></span>}
+                  {message.role === "assistant" && <span className="grid size-30 shrink-0 place-items-center rounded-10 bg-pale text-brand"><BookOpen size={14} /></span>}
                   <div className={`flex max-w-[min(680px,94%)] max-760:max-w-[96%] flex-col gap-7 ${message.role === "user" ? "items-end" : "items-start"}`}>
                     {message.role === "user" && message.attachmentName && <div className="flex w-[min(220px,78vw)] items-start gap-9 rounded-12 border border-line bg-white px-12 py-10 text-left text-12 text-ink shadow-sm"><FileText size={16} className="mt-1 shrink-0 text-brand" /><span className="min-w-0 flex-1"><strong className="block break-words font-semibold">{message.attachmentName}</strong><small className="mt-2 block text-11 text-muted">{message.attachmentName.split(".").pop()?.toUpperCase() ?? "FILE"}</small></span></div>}
                     <div className={`learn-chat-message whitespace-pre-line break-words ${message.role === "user" ? "rounded-14 bg-brand px-14 py-10 text-white" : "pt-5 text-ink"}`}>

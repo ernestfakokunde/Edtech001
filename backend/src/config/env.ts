@@ -124,7 +124,9 @@ export const env = {
      */
     resendApiKey: cleanSecret(process.env.RESEND_API_KEY),
     from: cleanSecret(process.env.MAIL_FROM) ?? 'RecappEdu <no-reply@recapp-edu.pro>',
-    publicAppUrl: (cleanSecret(process.env.PUBLIC_APP_URL) ?? frontendOrigins[0] ?? 'http://localhost:5173').replace(/\/+$/, ''),
+    // Keep recovery links pointed at the real app even when a deployment is
+    // missing PUBLIC_APP_URL. Local development can still override this.
+    publicAppUrl: (cleanSecret(process.env.PUBLIC_APP_URL) ?? 'https://www.recapp-edu.pro').replace(/\/+$/, ''),
     enabled: Boolean(cleanSecret(process.env.RESEND_API_KEY)),
   },
   /** Set RATE_LIMIT_DISABLED=1 in offline diagnostics only. */

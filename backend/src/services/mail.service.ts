@@ -54,7 +54,11 @@ async function sendMail(mail: Mail): Promise<boolean> {
   return true
 }
 
-function layout(heading: string, body: string, actionLabel: string, actionUrl: string) {
+function layout(heading: string, body: string, actionLabel: string, actionUrl: string, details: string[] = []) {
+  const detailBlock = details.length ? `<div style="margin:20px 0 0;padding:14px 16px;border:1px solid #e5e9f2;border-radius:10px;background:#f8f9fc">
+      <p style="margin:0 0 8px;font-size:12px;font-weight:700;color:#344054">Security details</p>
+      <ul style="margin:0;padding-left:18px;font-size:12px;line-height:1.7;color:#536078">${details.map((detail) => `<li>${escapeHtml(detail)}</li>`).join('')}</ul>
+    </div>` : ''
   return `<div style="background:#f5f7fb;padding:32px 16px;font-family:Inter,Segoe UI,Arial,sans-serif;color:#182033">
   <div style="max-width:520px;margin:0 auto;overflow:hidden;border:1px solid #e5e9f2;border-radius:16px;background:#ffffff">
     <div style="height:5px;background:#2563eb"></div>
@@ -63,6 +67,7 @@ function layout(heading: string, body: string, actionLabel: string, actionUrl: s
       <h1 style="margin:0 0 12px;font-size:23px;line-height:1.3;letter-spacing:-.5px">${escapeHtml(heading)}</h1>
       <p style="margin:0 0 24px;font-size:14px;line-height:1.65;color:#536078">${body}</p>
       <a href="${escapeHtml(actionUrl)}" style="display:inline-block;background:#2563eb;color:#ffffff;text-decoration:none;font-size:14px;font-weight:700;padding:12px 18px;border-radius:9px">${escapeHtml(actionLabel)}</a>
+      ${detailBlock}
       <p style="margin:24px 0 0;font-size:12px;line-height:1.6;color:#6b7280">If the button does not work, paste this link into your browser:<br><a href="${escapeHtml(actionUrl)}" style="color:#2563eb;word-break:break-all">${escapeHtml(actionUrl)}</a></p>
       <p style="margin:18px 0 0;font-size:12px;color:#8992a4">If you did not request this email, you can ignore it.</p>
     </div>
@@ -90,15 +95,21 @@ export async function sendVerificationEmail(input: { email: string; displayName:
 export async function sendPasswordResetEmail(input: { email: string; displayName: string | null; token: string }) {
   const url = `${env.mail.publicAppUrl}/#reset/${encodeURIComponent(input.token)}`
   const name = escapeHtml(input.displayName || 'there')
+  const details = [
+    'This link expires in 30 minutes.',
+    'The link can be used once.',
+    'Changing your password signs out other active sessions.',
+  ]
   return sendMail({
     to: input.email,
     subject: 'Reset your RecappEdu password',
-    text: `Hi ${input.displayName || 'there'},\n\nUse this link to choose a new password:\n${url}\n\nThis link expires in 30 minutes. Signing in elsewhere will require the new password.`,
+    text: `Hi ${input.displayName || 'there'},\n\nWe received a request to reset your RecappEdu password. Use this link to choose a new password:\n${url}\n\nSecurity details:\n- ${details.join('\n- ')}\n\nIf you did not request this change, ignore this email. Your password will stay the same.`,
     html: layout(
       'Choose a new password',
-      `Hi ${name}, we received a request to reset your password. The link expires in 30 minutes and can be used once.`,
+      `Hi ${name}, we received a request to reset your RecappEdu password. Use the button below to choose a new one.`,
       'Reset my password',
       url,
+      details,
     ),
   })
 }
