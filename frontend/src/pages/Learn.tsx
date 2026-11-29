@@ -373,7 +373,14 @@ export function LearnWithAI({ theoryMode = false }: { theoryMode?: boolean }) {
         </> : <button className="learn-history-toggle" type="button" aria-label="Open study history" title="Open study history" aria-expanded="false" onClick={() => setHistoryOpen(true)}><PanelLeftOpen size={18} strokeWidth={2.1} /></button>}
       </aside>
       <section className="flex h-full w-full min-h-0 max-w-none min-w-0 flex-1 flex-col overflow-hidden px-[clamp(10px,2vw,18px)]">
-        <details className="learn-history-mobile sticky top-64 z-10 mb-8 rounded-10 border border-line bg-white px-11 py-8 max-480:top-60 md:hidden">
+        {sessionTitle && <div className="learn-session-context">
+        <div className="flex min-w-0 items-center gap-9">
+            <span className="grid size-30 shrink-0 place-items-center rounded-9 bg-pale text-brand">{isTopicSession ? <Lightbulb size={15} /> : <FileText size={15} />}</span>
+            <div className="min-w-0"><strong className="block truncate text-13 text-ink">{sessionTitle}</strong><small className="block truncate text-11 text-muted">Private study session</small></div>
+          </div>
+          <div className="flex shrink-0 items-center gap-8">{quota && <span className="rounded-full bg-pale px-10 py-7 text-12 font-semibold text-brand">{quota.remaining} credits</span>}<button className="inline-flex min-h-40 shrink-0 items-center gap-6 rounded-9 border border-line bg-white px-10 py-8 text-12 font-semibold text-muted hover:border-brand hover:text-brand" onClick={resetSession}><RotateCcw size={14} /> New chat</button></div>
+        </div>}
+        <details className="learn-history-mobile mb-8 rounded-10 border border-line bg-white px-11 py-8 md:hidden">
           <summary className="cursor-pointer text-11 font-semibold text-ink">Study history ({savedChats.length})</summary>
           <div className="mt-8 flex max-h-180 flex-col gap-4 overflow-y-auto">
             <button className="rounded-8 px-8 py-7 text-left text-11 font-semibold text-brand hover:bg-pale" onClick={startNewChat}>＋ New chat</button>
@@ -383,14 +390,7 @@ export function LearnWithAI({ theoryMode = false }: { theoryMode?: boolean }) {
             </button>)}
           </div>
         </details>
-        {sessionTitle && <div className="learn-session-context">
-        <div className="flex min-w-0 items-center gap-9">
-            <span className="grid size-30 shrink-0 place-items-center rounded-9 bg-pale text-brand">{isTopicSession ? <Lightbulb size={15} /> : <FileText size={15} />}</span>
-            <div className="min-w-0"><strong className="block truncate text-13 text-ink">{sessionTitle}</strong><small className="block truncate text-11 text-muted">Private study session</small></div>
-          </div>
-          <div className="flex shrink-0 items-center gap-8">{quota && <span className="rounded-full bg-pale px-10 py-7 text-12 font-semibold text-brand">{quota.remaining} credits</span>}<button className="inline-flex min-h-40 shrink-0 items-center gap-6 rounded-9 border border-line bg-white px-10 py-8 text-12 font-semibold text-muted hover:border-brand hover:text-brand" onClick={resetSession}><RotateCcw size={14} /> New chat</button></div>
-        </div>}
-        <div className={`min-h-0 flex-1 overflow-y-auto overscroll-contain py-[clamp(28px,8vh,80px)] ${messages.length ? "content-start" : "grid place-items-center"}`} aria-live="polite">
+        <div className={`learn-chat-transcript min-h-0 flex-1 overflow-y-auto overscroll-contain py-[clamp(28px,8vh,80px)] ${messages.length ? "content-start" : "grid place-items-center"}`} aria-live="polite">
           {!sessionTitle ? (
             <div className="w-full max-w-[610px] text-center">
               <span className="mx-auto mb-18 grid size-56 place-items-center rounded-18 border border-line bg-white text-brand shadow-card"><Lightbulb size={25} /></span>

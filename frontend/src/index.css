@@ -2110,7 +2110,16 @@ body,
 .generation-course-control .text-button { color: var(--theme-brand); }
 .question-paper-list { display: grid; gap: 12px; margin: 0; padding: 0; list-style: none; }
 .learn-session-context { display: flex; min-height: 50px; align-items: center; justify-content: space-between; gap: 12px; border-bottom: 1px solid color-mix(in srgb, var(--theme-line) 78%, transparent); padding: 6px 2px; }
-@media (max-width: 480px) { .learn-session-context { align-items: flex-start; flex-direction: column; padding-block: 10px; } }
+@media (max-width: 760px) {
+  .learn-session-context { align-items: stretch; flex-direction: column; gap: 8px; padding: 10px 2px; }
+  .learn-session-context > div:first-child { width: 100%; align-items: flex-start; }
+  .learn-session-context > div:first-child > div { flex: 1; white-space: normal; }
+  .learn-session-context > div:first-child strong { overflow: visible; white-space: normal; overflow-wrap: anywhere; line-height: 1.35; }
+  .learn-session-context > div:last-child { width: 100%; justify-content: space-between; }
+  .learn-chat-transcript { padding-top: 14px !important; padding-bottom: 24px !important; }
+  .learn-history-mobile { position: relative; top: auto; z-index: auto; flex: 0 0 auto; }
+  .learn-chat-composer { margin-bottom: 4px; padding-bottom: max(6px, env(safe-area-inset-bottom)); }
+}
 .learn-history { padding-inline: 14px 12px; }
 .learn-history-toggle { display: grid; width: 28px; height: 30px; flex: 0 0 auto; place-items: center; border: 1px solid transparent; border-radius: 8px; background: transparent; color: var(--theme-muted); transition: border-color 150ms ease, background 150ms ease, color 150ms ease; }
 .learn-history-toggle:hover { border-color: var(--theme-line); background: var(--theme-pale); color: var(--theme-brand); }
