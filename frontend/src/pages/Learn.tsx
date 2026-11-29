@@ -15,6 +15,12 @@ function formatLearnChatTitle(title: string) {
   return cleanTitle ? cleanTitle.charAt(0).toLocaleUpperCase() + cleanTitle.slice(1) : "Study session";
 }
 
+function looksLikePastedStudyMaterial(value: string) {
+  const words = value.trim().split(/\s+/).filter(Boolean).length
+  const paragraphs = value.split(/\n\s*\n/).map((part) => part.trim()).filter(Boolean).length
+  return value.length > 500 || words > 80 || (words > 50 && paragraphs > 1)
+}
+
 function displayTutorText(content: string) {
   return content
     .replace(/\r\n?/g, "\n")
@@ -208,6 +214,30 @@ export function LearnWithAI({ theoryMode = false }: { theoryMode?: boolean }) {
       setAttachment({ title: result.title, ready: true });
       setChatId(result.chatId);
       setFileTitle(result.title);
+      setQuestion("");
+      setMessages((current) => [...current,
+        { role: "user", content: "Show me what this document covers.", attachmentName: result.title },
+        { role: "assistant", content: "" },
+      ]);
+      setBusy(true);
+      try {
+        const resultForLesson = await askLearnTutor({
+          documentName: result.title,
+          attachmentName: result.title,
+          question: "Orient me to this document: explain what it is about, map its main topics, give me the central takeaway, and suggest useful ways to study it. Keep this introduction short; we will work through the sections after that.",
+          history: [],
+          chatId: result.chatId,
+        }, (chunk) => setMessages((current) => current.map((message, index) => index === current.length - 1 && message.role === "assistant" ? { ...message, content: message.content + chunk } : message)));
+        setChatId(resultForLesson.chatId);
+        setQuota(resultForLesson.quota);
+        setAttachment(null);
+        void listLearnChats().then(({ chats }) => setSavedChats(chats)).catch(() => undefined);
+      } catch (reason) {
+        setMessages((current) => current.slice(0, -2));
+        setError(errorMessage(reason, "We read your document, but could not start the lesson. Ask a question to try again."));
+      } finally {
+        if (requestId === uploadRequestId.current) setBusy(false);
+      }
     } catch (reason) {
       if (requestId === uploadRequestId.current) { setAttachment(null); setError(errorMessage(reason, "We could not read this document. Try another file.")); }
     } finally {
@@ -220,6 +250,36 @@ export function LearnWithAI({ theoryMode = false }: { theoryMode?: boolean }) {
     event.preventDefault();
     const topic = topicInput.trim();
     if (topic.length < 2) { setError("Enter a topic with at least two characters."); return; }
+    if (looksLikePastedStudyMaterial(topic)) {
+      if (topic.length > 200_000) { setError("That pasted material is too long for one study session. Split it into smaller sections and paste them one at a time."); return; }
+      setError("");
+      setChatId(undefined);
+      setActiveTopic("");
+      setFileTitle("Pasted study material");
+      setDocumentText("");
+      setMessages([
+        { role: "user", content: "Show me what this material covers." },
+        { role: "assistant", content: "" },
+      ]);
+      setTopicInput("");
+      setBusy(true);
+      try {
+        const result = await askLearnTutor({
+          documentText: topic,
+          documentName: "Pasted study material",
+          question: "Orient me to this material: explain what it is about, map its main topics, give me the central takeaway, and suggest useful ways to study it. Keep this introduction short; we will work through the sections after that.",
+          history: [],
+        }, (chunk) => setMessages((current) => current.map((message, index) => index === current.length - 1 && message.role === "assistant" ? { ...message, content: message.content + chunk } : message)));
+        setChatId(result.chatId);
+        setQuota(result.quota);
+        void listLearnChats().then(({ chats }) => setSavedChats(chats)).catch(() => undefined);
+      } catch (reason) {
+        setMessages([]);
+        setFileTitle("");
+        setError(errorMessage(reason, "We could not start a lesson from that material. Please try again."));
+      } finally { setBusy(false); }
+      return;
+    }
     setError("");
     setChatId(undefined);
     setActiveTopic(topic);
@@ -335,7 +395,7 @@ export function LearnWithAI({ theoryMode = false }: { theoryMode?: boolean }) {
             <div className="w-full max-w-[610px] text-center">
               <span className="mx-auto mb-18 grid size-56 place-items-center rounded-18 border border-line bg-white text-brand shadow-card"><Lightbulb size={25} /></span>
               <h1 className="m-0 text-[clamp(26px,5vw,38px)] font-bold tracking-[-.04em] text-ink">{theoryMode ? "Start a theory quiz" : "What would you like to learn?"}</h1>
-              <p className="mx-auto mt-10 max-w-480 text-16 leading-170 text-muted">{theoryMode ? "Choose a topic or attach your notes. Your AI examiner will ask one open-ended question at a time, review your answers, and help you improve." : "Ask anything and learn through a natural conversation. You can also attach a PDF or DOCX and ask questions about it."}</p>
+              <p className="mx-auto mt-10 max-w-480 text-16 leading-170 text-muted">{theoryMode ? "Choose a topic or attach your notes. Your AI examiner will ask one open-ended question at a time, review your answers, and help you improve." : "Ask anything or attach a PDF or DOCX. Your tutor will start with a clear overview, then guide you through the document section by section."}</p>
               <button className="mt-14 inline-flex min-h-40 items-center gap-7 text-13 font-semibold text-brand hover:underline" type="button" disabled={uploading} onClick={() => fileInput.current?.click()}><Paperclip size={16} /> {uploading ? "Reading your document..." : "Attach a PDF or DOCX"}</button>
             </div>
           ) : (

@@ -23,6 +23,31 @@ function isPageNoise(line: string) {
   return /^(?:page\s+\d+(?:\s+of\s+\d+)?|\u00a9\s*\d{4}|all rights reserved\.?|downloaded from .+)$/i.test(value)
 }
 
+function isPublicationMetadata(line: string) {
+  const value = line.trim()
+  return /^(?:doi\s*:|https?:\/\/|www\.)/i.test(value)
+    || /\bdoi\.org\//i.test(value)
+    || /^(?:received|accepted|published|citation|journal|copyright|©|authors?|affiliation|department|corresponding author|e-?mail)\b/i.test(value)
+    || /^[\w.+-]+@[\w.-]+\.[A-Za-z]{2,}$/.test(value)
+    || /\b(?:19|20)\d{2}\)?\s+\d+\s*:\s*\d+\b/.test(value)
+}
+
+/**
+ * Academic PDFs often begin with journal citations, author affiliations and
+ * DOI links. They are not lesson content. Keep a likely paper title as
+ * context, then begin at the abstract or first real section heading.
+ */
+function removeAcademicFrontMatter(lines: string[]) {
+  const firstSection = lines.findIndex((line) => /^(?:abstract\s*$|introduction\s*$|\d+(?:\.\d+)*[.)]?\s+|chapter\s+\d+\b)/i.test(line.trim()))
+  if (firstSection < 0) return lines
+
+  const frontMatter = lines.slice(0, firstSection).map((line) => line.trim()).filter(Boolean)
+  const title = frontMatter.find((line) => !isPublicationMetadata(line) && !isPageNoise(line)
+    && line.length >= 12 && line.length <= 220 && line.split(/\s+/).length >= 3)
+  const retained = lines.slice(firstSection)
+  return title ? [retained[0], `Document title: ${title}`, ...retained.slice(1)] : retained
+}
+
 function splitLongParagraph(paragraph: string): string[] {
   const sentences = paragraph.match(/[^.!?]+(?:[.!?]+["')\]]*|$)/g) ?? [paragraph]
   const out: string[] = []
@@ -50,13 +75,13 @@ function splitLongParagraph(paragraph: string): string[] {
 /** Build stable, ordered lesson sections without asking an AI to outline the source. */
 export function buildLessonOutline(text: string, headingHints: string[] = []): LessonOutlineSection[] {
   const supplied = new Set(headingHints.map((hint) => hint.trim().toLowerCase()).filter(Boolean))
-  const lines = text.replace(/\r\n?/g, '\n').split('\n')
+  const lines = removeAcademicFrontMatter(text.replace(/\r\n?/g, '\n').split('\n'))
   const groups: Array<{ title: string; lines: string[] }> = []
   let current = { title: 'Beginning', lines: [] as string[] }
   let skippingReferences = false
   for (const line of lines) {
     const trimmed = line.trim()
-    if (!trimmed || isPageNoise(trimmed)) {
+    if (!trimmed || isPageNoise(trimmed) || isPublicationMetadata(trimmed)) {
       if (!skippingReferences && current.lines.length && current.lines.at(-1) !== '') current.lines.push('')
       continue
     }

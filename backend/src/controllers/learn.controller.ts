@@ -15,9 +15,9 @@ const FREE_CHAT_HISTORY_MESSAGES = 5
 const PAID_CHAT_HISTORY_MESSAGES = 20
 const FREE_CHAT_RETENTION = 5
 const PAID_CHAT_RETENTION = 50
-type StoredLearnMessage = StudyChatMessage & { attachmentName?: string; quizSet?: Prisma.InputJsonValue; partDone?: boolean }
+type StoredLearnMessage = StudyChatMessage & { attachmentName?: string; quizSet?: Prisma.InputJsonValue; partDone?: boolean; lessonPartIdx?: number }
 
-function isContinueRequest(question: string) { return /^(?:next|continue|go\s+on|keep\s+going|move\s+on)(?:\b|[.!?])/i.test(question.trim()) }
+function isContinueRequest(question: string) { return /^(?:next(?:\s+section)?|continue(?:\s+to\s+the\s+next\s+section)?|go\s+on|move\s+on)[.!?]*$/i.test(question.trim()) }
 function shortPartSummary(answer: string) {
   const plain = answer.replace(/\[PART_DONE\]/g, '').replace(/[#*_`]/g, '').trim()
   const sentences = plain.match(/[^.!?]+[.!?]+|[^.!?]+$/g)?.map((item) => item.trim()).filter(Boolean) ?? []
@@ -51,9 +51,9 @@ function readStoredMessages(value: unknown): StoredLearnMessage[] {
   if (!Array.isArray(value)) return []
   return value.flatMap((entry) => {
     if (!entry || typeof entry !== 'object') return []
-    const item = entry as { role?: unknown; content?: unknown; attachmentName?: unknown; quizSet?: unknown; partDone?: unknown }
+    const item = entry as { role?: unknown; content?: unknown; attachmentName?: unknown; quizSet?: unknown; partDone?: unknown; lessonPartIdx?: unknown }
     return (item.role === 'user' || item.role === 'assistant') && typeof item.content === 'string'
-      ? [{ role: item.role as StudyChatMessage['role'], content: item.content.slice(0, 8000), ...(typeof item.attachmentName === 'string' ? { attachmentName: item.attachmentName.slice(0, 255) } : {}), ...(item.quizSet && typeof item.quizSet === 'object' ? { quizSet: item.quizSet as Prisma.InputJsonValue } : {}), ...(item.partDone === true ? { partDone: true } : {}) }]
+      ? [{ role: item.role as StudyChatMessage['role'], content: item.content.slice(0, 8000), ...(typeof item.attachmentName === 'string' ? { attachmentName: item.attachmentName.slice(0, 255) } : {}), ...(item.quizSet && typeof item.quizSet === 'object' ? { quizSet: item.quizSet as Prisma.InputJsonValue } : {}), ...(item.partDone === true ? { partDone: true } : {}), ...(Number.isInteger(item.lessonPartIdx) && Number(item.lessonPartIdx) >= 0 ? { lessonPartIdx: Number(item.lessonPartIdx) } : {}) }]
       : []
   }).slice(-100)
 }
@@ -137,7 +137,7 @@ export async function askLearnTutor(request: Request, response: Response) {
     ? request.body as { documentText?: unknown; documentName?: unknown; appendDocument?: unknown; attachmentName?: unknown; topic?: unknown; question?: unknown; history?: unknown; chatId?: unknown; quizSetId?: unknown }
     : {}
   const requestedChatId = typeof body.chatId === 'string' ? body.chatId : undefined
-  const savedChat = requestedChatId
+  let savedChat = requestedChatId
     ? await prisma.learnChat.findFirst({ where: { id: requestedChatId, profileId: profile.id } })
     : null
   if (requestedChatId && !savedChat) { response.status(404).json({ message: 'That chat could not be found. Start a new chat.' }); return }
@@ -163,6 +163,22 @@ export async function askLearnTutor(request: Request, response: Response) {
     include: { items: { orderBy: { position: 'asc' }, include: { question: true } } },
   }) : null
   if (quizSetId && !quizSet) { response.status(404).json({ message: 'The generated quiz could not be attached to this chat.' }); return }
+  if (!savedChat && text && !quizSet) {
+    const sections = buildLessonOutline(text)
+    const id = `c${randomUUID().replace(/-/g, '')}`
+    savedChat = await prisma.$transaction(async (tx) => {
+      const chat = await tx.learnChat.create({ data: {
+        id,
+        profileId: profile.id,
+        title: (documentName || 'Pasted study material').slice(0, 120),
+        documentName: documentName || 'Pasted study material',
+        messages: [],
+      } })
+      const created = await tx.lesson.create({ data: { userId: profile.id, documentId: chat.id, totalSections: sections.length } })
+      await tx.lessonSection.createMany({ data: sections.map((section, idx) => ({ lessonId: created.id, idx, title: section.title, content: section.content })) })
+      return chat
+    })
+  }
   const historyLimit = chatHistoryLimit(profile)
   // Saved transcript messages can be longer than user prompts. Keep the full
   // bounded transcript for storage/display, but send only the recent context
@@ -196,9 +212,22 @@ export async function askLearnTutor(request: Request, response: Response) {
   const lessonSection = lesson && lesson.currentIndex < lesson.totalSections
     ? await prisma.lessonSection.findUnique({ where: { lessonId_idx: { lessonId: lesson.id, idx: lesson.currentIndex } } })
     : null
-  const previousPartDone = storedHistory.at(-1)?.role === 'assistant' && Boolean(storedHistory.at(-1)?.partDone)
+  const lastTutorMessage = storedHistory.at(-1)
+  const previousPartDone = lastTutorMessage?.role === 'assistant' && Boolean(lastTutorMessage.partDone)
   const continueRequested = isContinueRequest(question)
-  const allDone = Boolean(lesson && lesson.status === 'completed')
+  const previousLessonPartIdx = lastTutorMessage?.lessonPartIdx
+    ?? (previousPartDone && lesson ? lesson.currentIndex - 1 : undefined)
+  const followUp = Boolean(lesson && !continueRequested && previousLessonPartIdx !== undefined && previousLessonPartIdx < lesson.currentIndex)
+  const followUpSection = followUp && lesson
+    ? await prisma.lessonSection.findUnique({ where: { lessonId_idx: { lessonId: lesson.id, idx: previousLessonPartIdx! } } })
+    : null
+  const activeLessonSection = followUpSection ?? lessonSection
+  const allDone = Boolean(lesson && lesson.status === 'completed' && !followUp)
+  const introOnly = Boolean(lesson && !quizSet && lesson.currentIndex === 0 && storedHistory.length === 0 && !followUp && !continueRequested)
+  const outlineTitles = lesson ? [...new Set((await prisma.lessonSection.findMany({
+    where: { lessonId: lesson.id }, orderBy: { idx: 'asc' }, select: { title: true },
+  })).map(({ title }) => title.replace(/\s+\(continued\s+\d+\)$/i, '').trim())
+    .filter((title) => title && !/^(?:beginning|abstract|document overview)$/i.test(title)))].slice(0, 30) : []
   const creditRequestId = randomUUID()
   let creditReservation: { id: string } | undefined
   let streamStarted = false
@@ -211,29 +240,31 @@ export async function askLearnTutor(request: Request, response: Response) {
     let fullAnswer = ''
     let pending = ''
     let partDone = false
+    let introMarkerSeen = false
     const marker = '[PART_DONE]'
     const emit = (content: string) => { if (content) { response.write(`data: ${JSON.stringify({ content })}\n\n`); fullAnswer += content; streamStarted = true } }
     const tutorQuestion = quizSet
       ? 'A quiz has been generated and attached to this chat message. Briefly introduce it and invite the student to take it or download the question paper. Do not write out the quiz questions again.'
       : allDone
         ? `We have already covered the complete document. Give a brief, friendly recap using this recap: ${lesson?.runningSummary || ''}`
-        : lessonSection
-          ? continueRequested && previousPartDone ? 'Acknowledge naturally and begin teaching the next part now.' : question
+        : activeLessonSection
+          ? continueRequested ? 'Begin teaching this next document section now. Do not repeat the previous section.' : question
           : question
     for await (const chunk of chatWithStudyMaterialStream({
-      text: lessonSection?.content || undefined,
+      text: activeLessonSection?.content || undefined,
       topic: lesson ? undefined : topic || undefined,
       question: tutorQuestion,
       history: history.slice(-historyLimit),
-      ...(lesson && lessonSection ? { lesson: { idx: lesson.currentIndex, total: lesson.totalSections, title: lessonSection.title, runningSummary: lesson.runningSummary } } : {}),
+      ...(lesson && activeLessonSection ? { lesson: { idx: activeLessonSection.idx, total: lesson.totalSections, title: activeLessonSection.title, runningSummary: lesson.runningSummary, outlineTitles, ...(introOnly ? { introOnly: true } : {}), ...(followUp ? { followUp: true } : {}) } } : {}),
     })) {
-      if (partDone) continue
+      if (partDone || introMarkerSeen) continue
       pending += chunk
       const markerIndex = pending.indexOf(marker)
       if (markerIndex >= 0) {
         emit(pending.slice(0, markerIndex))
         pending = ''
-        partDone = true
+        if (introOnly) introMarkerSeen = true
+        else partDone = true
       } else {
         let held = 0
         for (let size = Math.min(marker.length - 1, pending.length); size > 0; size -= 1) {
@@ -250,13 +281,13 @@ export async function askLearnTutor(request: Request, response: Response) {
       }
       emit(pending.slice(0, pending.length - partialMarkerLength).replace(marker, ''))
     }
-    if (lesson && lessonSection && partDone) {
+    if (lesson && activeLessonSection && partDone && !followUp) {
       const partSummary = shortPartSummary(fullAnswer)
       const runningSummary = updateRunningSummary(lesson.runningSummary, partSummary)
-      const currentIndex = lesson.currentIndex + 1
+      const currentIndex = activeLessonSection.idx + 1
       await prisma.lesson.update({ where: { id: lesson.id }, data: { runningSummary, currentIndex, ...(currentIndex >= lesson.totalSections ? { status: 'completed' } : {}) } })
     }
-    const messages = [...storedHistory, { role: 'user' as const, content: question, ...(attachmentName ? { attachmentName } : {}) }, { role: 'assistant' as const, content: fullAnswer, ...(partDone ? { partDone: true } : {}), ...(quizSet ? { quizSet: JSON.parse(JSON.stringify(quizSet)) as Prisma.InputJsonValue } : {}) }].slice(-100)
+    const messages = [...storedHistory, { role: 'user' as const, content: question, ...(attachmentName ? { attachmentName } : {}) }, { role: 'assistant' as const, content: fullAnswer, ...(partDone && !followUp ? { partDone: true } : {}), ...(activeLessonSection && lesson ? { lessonPartIdx: activeLessonSection.idx } : {}), ...(quizSet ? { quizSet: JSON.parse(JSON.stringify(quizSet)) as Prisma.InputJsonValue } : {}) }].slice(-100)
     const chat = savedChat
       ? await prisma.learnChat.update({ where: { id: savedChat.id }, data: { messages, title: savedChat.title, topic: topic || null, documentName: documentName || null, documentText: null } })
       : await prisma.learnChat.create({ data: {
