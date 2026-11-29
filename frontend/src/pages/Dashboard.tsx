@@ -13,16 +13,16 @@ import {
   X,
 } from "lucide-react";
 import { useEffect, useRef, useState } from "react";
-import { displayNameOf, go } from "../components/Layout";
+import { go } from "../components/Layout";
+import { TabOverload } from "../components/TabOverload";
 import { addMyCourse, errorMessage, getGenerationQuota, getMyCourses, getMyXp, type AuthProfile, type GenerationQuota, type MySchool } from "../lib/api";
 import { getQuizStats } from "../lib/results";
-import practiceArt from "../assets/brand1.png";
 
 /* Student study desk. */
 export function Dashboard({ profile }: { profile: AuthProfile | null }) {
   const searchRef = useRef<HTMLInputElement>(null);
   const [dashboardSearch, setDashboardSearch] = useState("");
-  const [stats, setStats] = useState({ attempts: 0, average: 0, best: 0, streak: 0 });
+  const [stats] = useState(getQuizStats);
   const [school, setSchool] = useState<MySchool>(null);
   const [courses, setCourses] = useState<{ id: string; code: string; title: string }[]>([]);
   const [courseFormOpen, setCourseFormOpen] = useState(false);
@@ -43,11 +43,7 @@ export function Dashboard({ profile }: { profile: AuthProfile | null }) {
     ...dashboardSearchActions.filter((item) => `${item.title} ${item.detail} ${item.terms}`.toLowerCase().includes(normalizedSearch)).map((item) => ({ title: item.title, detail: item.detail, goTo: () => go(item.route) })),
     ...courses.filter((course) => `${course.code} ${course.title}`.toLowerCase().includes(normalizedSearch)).map((course) => ({ title: course.code, detail: course.title, goTo: () => go(`generate/${encodeURIComponent(course.id)}`) })),
   ].slice(0, 6) : [];
-  const firstName = displayNameOf(profile).trim().split(/[\s._-]+/)[0];
-  const welcomeText = `Welcome back, ${firstName}`;
-  const [typedWelcome, setTypedWelcome] = useState("");
   useEffect(() => {
-    setStats(getQuizStats());
     // Each block is independent and best-effort: a failing call leaves its card
     // in the empty state instead of blanking the whole dashboard.
     getMyCourses()
@@ -56,30 +52,6 @@ export function Dashboard({ profile }: { profile: AuthProfile | null }) {
     getMyXp().then((account) => setActivePro(isProActive(profile?.subscriptionPlan, account.tier, account.premiumUntil))).catch(() => undefined);
     getGenerationQuota().then(setQuota).catch(() => undefined);
   }, []);
-
-  useEffect(() => {
-    const reducedMotion = window.matchMedia("(prefers-reduced-motion: reduce)");
-    if (reducedMotion.matches) { setTypedWelcome(welcomeText); return; }
-    let step = 0;
-    const typeLength = welcomeText.length;
-    const holdLength = 18;
-    const eraseStart = typeLength + holdLength;
-    const loopLength = eraseStart + typeLength + 12;
-    const timer = window.setInterval(() => {
-      step = (step + 1) % loopLength;
-      const visibleLength = step < typeLength
-        ? step + 1
-        : step < eraseStart
-          ? typeLength
-          : step < eraseStart + typeLength
-            ? typeLength - (step - eraseStart + 1)
-            : 0;
-      setTypedWelcome(welcomeText.slice(0, visibleLength));
-    }, 78);
-    const showFullWhenReduced = () => { if (reducedMotion.matches) setTypedWelcome(welcomeText); };
-    reducedMotion.addEventListener("change", showFullWhenReduced);
-    return () => { window.clearInterval(timer); reducedMotion.removeEventListener("change", showFullWhenReduced); };
-  }, [welcomeText]);
 
   useEffect(() => {
     const onShortcut = (event: KeyboardEvent) => {
@@ -111,10 +83,6 @@ export function Dashboard({ profile }: { profile: AuthProfile | null }) {
 
   return (
     <main className="dashboard-workspace dashboard-colorful mx-auto flex w-full max-w-[1200px] flex-col px-[clamp(20px,4vw,48px)] pt-26 pb-64 max-860:px-[clamp(16px,4vw,24px)] max-860:pt-20 max-860:pb-56 max-680:min-w-0 max-680:px-18 [&_h1]:[overflow-wrap:anywhere] [&_h2]:[overflow-wrap:anywhere]">
-      <section className="dashboard-welcome mb-23 [&>.eyebrow]:mb-12 [&>h1]:mb-5 [&>h1]:mt-0 [&>h1]:text-[clamp(24px,3vw,32px)] [&>p:last-child]:m-0 [&>p:last-child]:text-13 [&>p:last-child]:text-muted">
-        <div className="dashboard-welcome-orb" aria-hidden="true"><span /><i /><b /></div>
-        <h1 aria-label={welcomeText}><span aria-hidden="true">{typedWelcome}</span><i className="dashboard-type-caret" aria-hidden="true" /></h1>
-      </section>
       <div className="dashboard-search-wrap" role="search">
         <Search size={18} aria-hidden="true" />
         <input ref={searchRef} type="search" value={dashboardSearch} onChange={(event) => setDashboardSearch(event.target.value)} onKeyDown={(event) => { if (event.key === "Escape") setDashboardSearch(""); if (event.key === "Enter" && searchResults[0]) searchResults[0].goTo(); }} placeholder="Find courses, quizzes, and study tools" aria-label="Search courses and study tools" aria-keyshortcuts="Control+F Meta+F" />
@@ -123,37 +91,34 @@ export function Dashboard({ profile }: { profile: AuthProfile | null }) {
           {searchResults.length ? searchResults.map((item, index) => <button type="button" role="option" aria-selected={index === 0} key={`${item.title}-${index}`} onClick={item.goTo}><span><strong>{item.title}</strong><small>{item.detail}</small></span><ArrowRight size={15} /></button>) : <p>No matches. Try a course code or a study tool.</p>}
         </div>}
       </div>
+      <section className="dashboard-progress mb-20" aria-label="Your progress"><div className="mb-12 flex items-center justify-between"><h2 className="m-0 font-grotesk text-16 font-bold text-ink">Your progress</h2><span className="text-10 font-semibold text-muted">Activity at a glance</span></div><div className="grid grid-cols-[repeat(auto-fit,minmax(150px,1fr))] gap-10 max-760:gap-14">
+        <Metric icon={<Flame size={15} />} value={String(stats.streak)} label="Day streak" tone="amber" />
+        <Metric icon={<Layers3 size={15} />} value={String(stats.attempts)} label="Quizzes taken" tone="blue" />
+        <Metric icon={<Check size={15} />} value={stats.attempts ? `${stats.average}%` : "—"} label="Avg. quiz score" tone="green" />
+      </div></section>
       {firstPractice && (
-        <section className="dashboard-first-practice mb-22 grid grid-cols-[minmax(0,1.25fr)_minmax(0,.75fr)] items-center gap-28 overflow-hidden rounded-20 border border-[#e5dcf4] bg-[linear-gradient(135deg,#f8f5fcaa,#eee8fa66)] px-[clamp(22px,3vw,38px)] py-30 shadow-[0_18px_38px_#6d4cc214] max-760:grid-cols-1 max-760:rounded-20 max-760:px-20 max-760:py-24">
-          <div className="max-w-[560px] text-ink [&_.eyebrow]:mb-10 [&_.eyebrow]:text-brand [&_h2]:mb-10 [&_h2]:text-[clamp(24px,3vw,32px)] [&>p:not(.eyebrow)]:m-0 [&>p:not(.eyebrow)]:text-13 [&>p:not(.eyebrow)]:leading-170 [&>p:not(.eyebrow)]:text-muted">
-            <p className="eyebrow mb-17 flex items-center gap-8 text-10 font-bold uppercase tracking-[.13em] text-brand"><Sparkles size={14} /> Start here</p>
-            <h2>Create your first practice</h2>
-            <p>
-              This is what RecappEdu is for: your notes or an exam PDF become
-              practice you can mark yourself — flashcards to flip, or a timed
-              quiz that scores you.
-            </p>
-            <ol className="mt-18 grid list-none gap-8 bg-transparent p-0 [&>li]:flex [&>li]:items-center [&>li]:gap-9 [&>li]:bg-transparent [&>li]:text-12 [&>li]:text-muted [&_li_span]:grid [&_li_span]:size-20 [&_li_span]:shrink-0 [&_li_span]:place-items-center [&_li_span]:rounded-full [&_li_span]:border [&_li_span]:border-brand/40 [&_li_span]:bg-transparent [&_li_span]:font-grotesk [&_li_span]:text-10 [&_li_span]:font-bold [&_li_span]:text-brand">
-              <li><span>1</span> Bring a PDF — yours, or one from your course archive</li>
-              <li><span>2</span> Choose flashcards or a timed quiz</li>
-              <li><span>3</span> Answer, get scored, and watch your streak build</li>
-            </ol>
-            <div className="mt-22 flex flex-wrap gap-10 [&_.primary-button]:bg-brand [&_.primary-button]:text-white [&_.primary-button]:shadow-[0_8px_18px_#6d4cc226] [&_.secondary-button]:border-[#d5c9eb] [&_.secondary-button]:bg-white/70 [&_.secondary-button]:text-brand hover:[&_.secondary-button]:bg-white">
-              <button className="primary-button inline-flex min-h-40 max-w-full items-center justify-center gap-7 whitespace-normal rounded-9 bg-[#2563eb] px-14 text-12 font-bold leading-[1.25] text-white shadow-[0_7px_18px_rgba(37,99,235,.14)] transition-[transform,background,box-shadow] duration-200 hover:-translate-y-2 hover:bg-[#1d4ed8] hover:shadow-[0_10px_22px_rgba(37,99,235,.19)] disabled:translate-y-0 disabled:cursor-not-allowed disabled:opacity-45 disabled:shadow-none" onClick={() => go("generate")}>
-                Use my own PDF <ArrowRight size={16} />
-              </button>
-              <button className="secondary-button inline-flex min-h-40 max-w-full items-center justify-center gap-7 whitespace-normal rounded-9 border border-[#d5c9eb] bg-white/70 px-14 text-12 font-bold leading-[1.25] text-brand transition-colors duration-200 hover:border-outline hover:bg-white disabled:cursor-not-allowed disabled:opacity-50" onClick={() => go("hierarchy")}>Find my course</button>
+        <section className="dashboard-first-practice mb-24 grid grid-cols-[minmax(0,1fr)_minmax(240px,.72fr)] items-center gap-24 overflow-hidden rounded-20 border border-[#e5dcf4] bg-[linear-gradient(135deg,#f8f5fcaa,#eee8fa66)] px-[clamp(22px,3vw,38px)] py-24 shadow-[0_18px_38px_#6d4cc214] max-760:grid-cols-1 max-760:rounded-20 max-760:px-20 max-760:py-22">
+          <div className="max-w-[560px] text-ink [&_.eyebrow]:mb-9 [&_.eyebrow]:text-brand [&_h2]:mb-8 [&_h2]:text-[clamp(23px,3vw,30px)] [&>p:not(.eyebrow)]:m-0 [&>p:not(.eyebrow)]:max-w-[500px] [&>p:not(.eyebrow)]:text-13 [&>p:not(.eyebrow)]:leading-160 [&>p:not(.eyebrow)]:text-muted">
+            <p className="eyebrow mb-17 flex items-center gap-8 text-10 font-bold uppercase tracking-[.13em] text-brand"><Sparkles size={14} /> Your study desk</p>
+            <h2>Turn your notes into practice</h2>
+            <p>Upload a course PDF to make flashcards or a quiz you can take right away.</p>
+            <div className="mt-16 flex flex-wrap gap-9">
+              <button className="primary-button inline-flex min-h-40 items-center justify-center gap-7 rounded-9 bg-brand px-14 text-12 font-bold text-white shadow-[0_8px_18px_#6d4cc226]" onClick={() => go("generate")}>Create practice <ArrowRight size={16} /></button>
+              <button className="secondary-button inline-flex min-h-40 items-center justify-center rounded-9 border border-[#d5c9eb] bg-white/75 px-14 text-12 font-bold text-brand" onClick={() => go("hierarchy")}>Browse course library</button>
             </div>
           </div>
-          <img className="h-full max-h-[224px] w-full rounded-16 border border-white/15 object-cover shadow-[0_18px_30px_#0f172a3d] -rotate-[1.5deg] max-760:hidden" src={practiceArt} alt="" />
+          <TabOverload className="mx-auto w-full max-w-[300px] max-760:hidden" label="Illustration of several open study tabs" />
         </section>
       )}
 
-      <section className="mb-24 grid grid-cols-3 gap-12 max-760:grid-cols-1" aria-label="Quick study actions">
-        <QuickAction icon={<Sparkles size={17} />} title="Create practice" detail="Turn a PDF into flashcards or a quiz" onClick={() => go("generate")} />
-        <QuickAction icon={<FileText size={17} />} title="Browse course library" detail="Find study materials by course" onClick={() => go("hierarchy")} />
-        <QuickAction icon={<History size={17} />} title="Continue studying" detail="Open your saved sets and results" onClick={() => go("history")} />
-      </section>
+      {!firstPractice && <section className="dashboard-action-section mb-24" aria-label="Quick study actions">
+        <h2 className="mb-10 font-grotesk text-16 font-bold tracking-[-.025em] text-ink">Pick your next step</h2>
+        <div className="grid grid-cols-3 gap-12 max-760:grid-cols-1">
+          <QuickAction icon={<Sparkles size={17} />} title="Create practice" detail="Turn a PDF into flashcards or a quiz" onClick={() => go("generate")} />
+          <QuickAction icon={<FileText size={17} />} title="Browse course library" detail="Find study materials by course" onClick={() => go("hierarchy")} />
+          <QuickAction icon={<History size={17} />} title="Continue studying" detail="Open your saved sets and results" onClick={() => go("history")} />
+        </div>
+      </section>}
 
 
       {!activePro && <section className="order-last mt-18 flex items-center gap-17 rounded-18 border border-[#e5dcf4] bg-[linear-gradient(110deg,#f6f1fc,#fbfaff_70%)] px-22 py-20 shadow-[0_10px_28px_#6d4cc20c] max-[640px]:flex-wrap max-[640px]:items-start [&>.primary-button]:shrink-0 max-[640px]:[&>.primary-button]:w-full">
@@ -167,11 +132,8 @@ export function Dashboard({ profile }: { profile: AuthProfile | null }) {
         <button type="button" className="bg-brand" onClick={() => go(quota.remaining === 0 ? "profile" : "generate")}>{quota.remaining === 0 ? "View plans" : "Practice now"}</button>
       </section>}
 
-      <section className="dashboard-progress mb-26" aria-label="Your progress"><div className="mb-12 flex items-center justify-between"><h2 className="m-0 font-grotesk text-15 font-bold text-ink">Your progress</h2><span className="text-10 font-semibold text-muted">Your activity at a glance</span></div><div className="grid grid-cols-[repeat(auto-fit,minmax(150px,1fr))] gap-10 max-760:gap-14">
-        <Metric icon={<Flame size={15} />} value={String(stats.streak)} label="Day streak" tone="amber" />
-        <Metric icon={<Layers3 size={15} />} value={String(stats.attempts)} label="Quizzes taken" tone="blue" />
-        <Metric icon={<Check size={15} />} value={stats.attempts ? `${stats.average}%` : "—"} label="Avg. quiz score" tone="green" />
-      </div></section>
+
+
 
       <DashboardSection title="Your courses" action="Manage" onAction={() => go("profile")}>
         <div className="grid auto-rows-fr grid-cols-[repeat(auto-fit,minmax(220px,1fr))] gap-14">
@@ -200,6 +162,9 @@ export function Dashboard({ profile }: { profile: AuthProfile | null }) {
         {courseMessage && <p className="mt-9 text-12 text-green-700">{courseMessage}</p>}
         {courseError && !courseFormOpen && <p className="upload-form-error">{courseError}</p>}
       </DashboardSection>
+
+
+
 
       <details className="dashboard-fold mt-30"><summary>More ways to study</summary><section className="mt-14 grid gap-9 [&_button]:flex [&_button]:w-full [&_button]:items-center [&_button]:gap-12 [&_button]:rounded-13 [&_button]:border [&_button]:border-[#e5dcf4] [&_button]:bg-[#faf8fe] [&_button]:px-16 [&_button]:py-14 [&_button]:text-left [&_button]:text-brand [&_button_span]:flex-1 [&_button_strong]:block [&_button_strong]:text-12 [&_button_strong]:text-ink [&_button_small]:mt-3 [&_button_small]:block [&_button_small]:text-10 [&_button_small]:text-muted">
         <button onClick={() => go("generate")}><Sparkles size={16} /><span><strong>Create from my PDF</strong><small>Private AI practice set</small></span><ArrowRight size={16} /></button>

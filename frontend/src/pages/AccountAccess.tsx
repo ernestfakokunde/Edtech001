@@ -1,30 +1,42 @@
 import { useEffect, useRef, useState, type FormEvent, type ReactNode } from "react";
-import { ArrowRight, Check, Eye, EyeOff, KeyRound, Mail, ShieldCheck } from "lucide-react";
+import { ArrowLeft, ArrowRight, Check, Eye, EyeOff, KeyRound, LockKeyhole, Mail, ShieldCheck } from "lucide-react";
 import { BrandLogo } from "../components/BrandLogo";
 import { go } from "../components/Layout";
 import { errorMessage, requestPasswordReset, resetPassword, verifyEmailAddress } from "../lib/api";
 
-const fieldBox = "min-h-46 flex items-center gap-9 px-13 border border-line rounded-10 bg-surface focus-within:border-outline focus-within:shadow-focus";
-const fieldInput = "w-full border-0 outline-0 text-ink font-inter font-normal text-13";
-const label = "grid gap-7 text-muted text-11 font-bold";
-const primaryCta = "primary-button inline-flex min-h-40 max-w-full items-center justify-center gap-7 whitespace-normal rounded-9 bg-[#2563eb] px-14 text-12 font-bold leading-[1.25] text-white shadow-[0_7px_18px_rgba(37,99,235,.14)] transition-[transform,background,box-shadow] duration-200 hover:-translate-y-2 hover:bg-[#1d4ed8] hover:shadow-[0_10px_22px_rgba(37,99,235,.19)] disabled:translate-y-0 disabled:cursor-not-allowed disabled:opacity-45 disabled:shadow-none w-full";
-const secondaryLink = "text-11 font-semibold text-brand hover:underline";
+const fieldBox = "access-field flex min-h-50 items-center gap-11 rounded-11 border border-line bg-surface px-14 transition-[border-color,box-shadow] duration-150 focus-within:border-brand focus-within:shadow-focus";
+const fieldInput = "min-w-0 w-full border-0 bg-transparent py-12 text-13 font-inter font-normal text-ink outline-none placeholder:text-muted";
+const fieldLabel = "grid gap-8 text-12 font-semibold text-ink";
+const primaryCta = "access-primary primary-button inline-flex min-h-48 w-full items-center justify-center gap-9 rounded-11 bg-brand px-16 text-13 font-bold text-white shadow-card transition-[transform,background,box-shadow] duration-200 hover:-translate-y-1 hover:bg-brand-deep hover:shadow-[0_12px_25px_color-mix(in_srgb,var(--theme-brand)_22%,transparent)] focus-visible:outline-2 focus-visible:outline-offset-3 focus-visible:outline-brand disabled:translate-y-0 disabled:cursor-wait disabled:opacity-65";
+const secondaryLink = "rounded-6 font-semibold text-brand underline-offset-3 hover:underline focus-visible:outline-2 focus-visible:outline-offset-3 focus-visible:outline-brand";
 
 function AccessShell({ eyebrow, title, subtitle, children }: { eyebrow: string; title: string; subtitle: ReactNode; children: ReactNode }) {
   return (
-    <main className="grid min-h-screen place-items-center bg-pale px-20 py-40">
+    <main className="account-access-page relative isolate grid min-h-screen place-items-center overflow-hidden bg-pale px-20 py-32 sm:px-28 sm:py-40">
+      <div aria-hidden="true" className="pointer-events-none absolute inset-0 -z-10 bg-[radial-gradient(ellipse_at_18%_12%,color-mix(in_srgb,var(--theme-brand)_10%,transparent),transparent_35%),radial-gradient(ellipse_at_85%_90%,color-mix(in_srgb,var(--theme-brand)_7%,transparent),transparent_32%)]" />
       <div className="w-[min(100%,440px)]">
-        <button className="wordmark mb-24 flex items-center gap-10 font-grotesk text-18 font-bold" onClick={() => go("home")} aria-label="RecappEdu home">
-          <BrandLogo />
-        </button>
-        <div className="rounded-16 border border-line bg-white p-[clamp(24px,3.4vw,38px)] shadow-card">
-          <p className="eyebrow mb-12 text-10 font-bold uppercase tracking-[.13em] text-brand">{eyebrow}</p>
-          <h1 className="mb-10 text-[28px] leading-[1.15] text-ink">{title}</h1>
-          <p className="mb-24 text-muted text-13 leading-155">{subtitle}</p>
-          {children}
+        <div className="mb-20 flex items-center justify-between gap-12 sm:mb-24">
+          <button className="wordmark flex items-center gap-10 rounded-8 font-grotesk text-17 font-bold text-ink focus-visible:outline-2 focus-visible:outline-offset-4 focus-visible:outline-brand" onClick={() => go("home")} aria-label="RecappEdu home">
+            <BrandLogo />
+          </button>
+          <span className="inline-flex items-center gap-6 rounded-full border border-line bg-surface/80 px-10 py-7 text-10 font-semibold text-muted">
+            <LockKeyhole size={12} aria-hidden="true" /> Secure account
+          </span>
         </div>
-        <p className="mt-20 text-center text-11 text-muted">
-          Your study desk stays private. <button className={secondaryLink} onClick={() => go("login")}>Back to sign in</button>
+        <section className="access-card rounded-18 border border-line bg-white p-[clamp(24px,5vw,38px)] shadow-[0_24px_70px_color-mix(in_srgb,var(--theme-brand)_10%,transparent)]" aria-labelledby="access-title">
+          <div className="mb-22 grid size-48 place-items-center rounded-14 bg-brand/10 text-brand">
+            <KeyRound size={21} strokeWidth={1.9} aria-hidden="true" />
+          </div>
+          <p className="eyebrow mb-9 text-10 font-bold uppercase tracking-[.14em] text-brand">{eyebrow}</p>
+          <h1 id="access-title" className="mb-10 font-grotesk text-[clamp(27px,7vw,34px)] font-bold leading-[1.12] tracking-[-.045em] text-ink">{title}</h1>
+          <p className="mb-25 text-13 leading-160 text-muted">{subtitle}</p>
+          {children}
+        </section>
+        <p className="mt-18 flex flex-wrap items-center justify-center gap-x-4 gap-y-7 text-center text-11 leading-150 text-muted sm:mt-20">
+          Need another way in? <button className={secondaryLink} onClick={() => go("login")}>Back to sign in</button>
+        </p>
+        <p className="mt-12 flex items-center justify-center gap-6 text-10 text-muted/80">
+          <ShieldCheck size={13} aria-hidden="true" /> Your account details stay private.
         </p>
       </div>
     </main>
@@ -33,13 +45,17 @@ function AccessShell({ eyebrow, title, subtitle, children }: { eyebrow: string; 
 
 function SuccessPanel({ title, body, action }: { title: string; body: string; action: ReactNode }) {
   return (
-    <div className="grid gap-10 rounded-13 border border-success-border bg-success-surface p-22 text-success-text text-12" role="status">
-      <Check size={22} />
-      <strong className="text-14">{title}</strong>
-      <span className="leading-150 text-success-alt">{body}</span>
+    <div className="grid gap-12 rounded-13 border border-success-border bg-success-surface p-18 text-success-text" role="status" aria-live="polite">
+      <span className="grid size-38 place-items-center rounded-full bg-white/70 text-success-text"><Check size={19} strokeWidth={2.5} /></span>
+      <strong className="font-grotesk text-16 font-bold">{title}</strong>
+      <span className="text-12 leading-160 text-success-alt">{body}</span>
       {action}
     </div>
   );
+}
+
+function FormError({ children }: { children: ReactNode }) {
+  return <p className="m-0 rounded-9 border border-danger/20 bg-danger/5 px-12 py-10 text-11 leading-150 text-danger" role="alert">{children}</p>;
 }
 
 export function ForgotPasswordPage() {
@@ -65,28 +81,34 @@ export function ForgotPasswordPage() {
   return (
     <AccessShell
       eyebrow="Account recovery"
-      title="Forgot your password?"
-      subtitle="Enter the email on your account and we will send a one-time reset link. It expires in 30 minutes."
+      title={sent ? "Check your inbox" : "Forgot your password?"}
+      subtitle={sent ? <>If there’s an account for <strong className="break-all font-semibold text-ink">{email.trim()}</strong>, you’ll receive a one-time reset link. Check spam too.</> : "Enter the email address linked to your account and we’ll send you a secure reset link."}
     >
       {sent ? (
-        <SuccessPanel
-          title="Check your inbox"
-          body="If that email has an account, a reset link is on its way. Remember to check spam."
-          action={<button className={`${primaryCta} mt-8`} onClick={() => go("login")}>Back to sign in <ArrowRight size={16} /></button>}
-        />
+        <div className="grid gap-16">
+          <SuccessPanel
+            title="Reset link requested"
+            body="For your security, we can’t confirm whether an address has an account. If it does, the link will expire in 30 minutes."
+            action={<button className={primaryCta} onClick={() => go("login")}>Return to sign in <ArrowRight size={16} /></button>}
+          />
+          <button className="mx-auto inline-flex min-h-38 items-center gap-7 rounded-8 px-10 text-11 font-semibold text-muted hover:text-ink focus-visible:outline-2 focus-visible:outline-brand" onClick={() => { setSent(false); setError(""); }}>
+            <ArrowLeft size={14} /> Try another email
+          </button>
+        </div>
       ) : (
         <form className="grid gap-17" onSubmit={submit}>
-          <label className={label}>
+          <label className={fieldLabel} htmlFor="recovery-email">
             Email address
-            <div className={fieldBox}>
-              <Mail size={16} className="text-slate-icon" />
-              <input className={fieldInput} name="email" type="email" required autoComplete="email" value={email} onChange={(event) => setEmail(event.target.value)} placeholder="you@university.edu" />
-            </div>
+            <span className={fieldBox}>
+              <Mail size={17} className="shrink-0 text-muted" aria-hidden="true" />
+              <input id="recovery-email" className={fieldInput} name="email" type="email" required autoComplete="email" autoFocus value={email} onChange={(event) => setEmail(event.target.value)} placeholder="you@university.edu" />
+            </span>
           </label>
+          {error && <FormError>{error}</FormError>}
           <button className={primaryCta} type="submit" disabled={busy || email.trim().length === 0}>
             {busy ? "Sending link…" : "Send reset link"} <ArrowRight size={16} />
           </button>
-          {error && <p className="m-0 text-danger text-11 leading-145" role="alert">{error}</p>}
+          <p className="m-0 text-center text-10 leading-150 text-muted">The link expires after 30 minutes and can only be used once.</p>
         </form>
       )}
     </AccessShell>
@@ -129,41 +151,43 @@ export function ResetPasswordPage({ token }: { token: string }) {
   return (
     <AccessShell
       eyebrow="Account recovery"
-      title="Choose a new password"
-      subtitle="This link can be used once and expires 30 minutes after it was sent. Signing in on other devices will require the new password."
+      title={done ? "Password updated" : "Create a new password"}
+      subtitle={done ? "Your password has been changed. You can now sign in with your new details." : "Choose a strong password you haven’t used for this account before."}
     >
       {done ? (
         <SuccessPanel
-          title="Password updated"
-          body="Every other session has been signed out. Use your new password to continue."
-          action={<button className={`${primaryCta} mt-8`} onClick={() => go("login")}>Sign in <ArrowRight size={16} /></button>}
+          title="You’re all set"
+          body="Your password is updated and other sessions have been signed out."
+          action={<button className={primaryCta} onClick={() => go("login")}>Continue to sign in <ArrowRight size={16} /></button>}
         />
       ) : (
-        <form className="grid gap-17" onSubmit={submit}>
-          <label className={label}>
+        <form className="grid gap-16" onSubmit={submit}>
+          <label className={fieldLabel} htmlFor="new-password">
             New password
-            <div className={fieldBox}>
-              <KeyRound size={16} className="text-slate-icon" />
-              <input className={fieldInput} type={showPassword ? "text" : "password"} required minLength={8} maxLength={200} autoComplete="new-password" value={password} onChange={(event) => setPassword(event.target.value)} placeholder="At least 8 characters" />
-              <button type="button" className="password-visibility-button" aria-label={showPassword ? "Hide password" : "Show password"} aria-pressed={showPassword} onClick={() => setShowPassword((visible) => !visible)}>
+            <span className={fieldBox}>
+              <KeyRound size={17} className="shrink-0 text-muted" aria-hidden="true" />
+              <input id="new-password" className={fieldInput} type={showPassword ? "text" : "password"} required minLength={8} maxLength={200} autoComplete="new-password" aria-describedby="password-requirement" value={password} onChange={(event) => setPassword(event.target.value)} placeholder="At least 8 characters" />
+              <button type="button" className="grid size-34 shrink-0 place-items-center rounded-7 text-muted hover:bg-brand/8 hover:text-brand focus-visible:outline-2 focus-visible:outline-brand" aria-label={showPassword ? "Hide password" : "Show password"} aria-pressed={showPassword} onClick={() => setShowPassword((visible) => !visible)}>
                 {showPassword ? <EyeOff size={17} /> : <Eye size={17} />}
               </button>
-            </div>
+            </span>
           </label>
-          <label className={label}>
+          <p id="password-requirement" className="-mt-10 mb-0 text-10 text-muted">Use at least 8 characters.</p>
+          <label className={fieldLabel} htmlFor="confirm-password">
             Confirm new password
-            <div className={fieldBox}>
-              <KeyRound size={16} className="text-slate-icon" />
-              <input className={fieldInput} type={showConfirmPassword ? "text" : "password"} required minLength={8} maxLength={200} autoComplete="new-password" value={confirm} onChange={(event) => setConfirm(event.target.value)} placeholder="Re-enter your password" />
-              <button type="button" className="password-visibility-button" aria-label={showConfirmPassword ? "Hide confirm password" : "Show confirm password"} aria-pressed={showConfirmPassword} onClick={() => setShowConfirmPassword((visible) => !visible)}>
+            <span className={fieldBox}>
+              <KeyRound size={17} className="shrink-0 text-muted" aria-hidden="true" />
+              <input id="confirm-password" className={fieldInput} type={showConfirmPassword ? "text" : "password"} required minLength={8} maxLength={200} autoComplete="new-password" value={confirm} onChange={(event) => setConfirm(event.target.value)} placeholder="Enter it again" />
+              <button type="button" className="grid size-34 shrink-0 place-items-center rounded-7 text-muted hover:bg-brand/8 hover:text-brand focus-visible:outline-2 focus-visible:outline-brand" aria-label={showConfirmPassword ? "Hide confirm password" : "Show confirm password"} aria-pressed={showConfirmPassword} onClick={() => setShowConfirmPassword((visible) => !visible)}>
                 {showConfirmPassword ? <EyeOff size={17} /> : <Eye size={17} />}
               </button>
-            </div>
+            </span>
           </label>
+          {error && <FormError>{error}</FormError>}
           <button className={primaryCta} type="submit" disabled={busy || !password || !confirm}>
-            {busy ? "Updating…" : "Update password"} <ArrowRight size={16} />
+            {busy ? "Updating password…" : "Save new password"} <ArrowRight size={16} />
           </button>
-          {error && <p className="m-0 text-danger text-11 leading-145" role="alert">{error}</p>}
+          <p className="m-0 text-center text-10 leading-150 text-muted">This reset link is private and can only be used once.</p>
         </form>
       )}
     </AccessShell>
@@ -192,26 +216,27 @@ export function VerifyEmailPage({ token, onVerified }: { token: string; onVerifi
   return (
     <AccessShell
       eyebrow="Email verification"
-      title={state === "verified" ? "Email confirmed" : state === "error" ? "We could not verify that link" : "Confirming your email"}
-      subtitle={state === "verified" ? "AI practice sets, uploads and your tutor are now unlocked." : state === "error" ? "Request a fresh verification email from your study desk and try again." : "This only takes a moment."}
+      title={state === "verified" ? "Email confirmed" : state === "error" ? "We couldn’t verify that link" : "Confirming your email"}
+      subtitle={state === "verified" ? "Your account is ready for AI practice, uploads and your study tutor." : state === "error" ? "Request a fresh verification email from your study desk and try again." : "We’re checking your secure verification link."}
     >
       {state === "checking" && (
-        <div className="grid min-h-120 place-items-center gap-8 rounded-13 border border-dashed border-ghost-border bg-ghost-surface p-18 text-center text-12 text-muted" role="status">
-          <strong className="text-14 text-ink">Checking your link…</strong>
-          <span>Hold on while we confirm this address.</span>
+        <div className="grid min-h-130 place-items-center gap-10 rounded-13 border border-line bg-surface p-20 text-center text-12 text-muted" role="status" aria-live="polite">
+          <span className="size-24 animate-spin rounded-full border-2 border-brand/20 border-t-brand" />
+          <strong className="text-14 text-ink">Verifying your email…</strong>
+          <span>This should only take a moment.</span>
         </div>
       )}
       {state === "verified" && (
         <SuccessPanel
-          title="You are verified"
+          title="You’re verified"
           body="Your account can now use AI practice, Learn with AI and document uploads."
-          action={<button className={`${primaryCta} mt-8`} onClick={() => go("dashboard")}>Go to my study desk <ArrowRight size={16} /></button>}
+          action={<button className={primaryCta} onClick={() => go("dashboard")}>Go to my study desk <ArrowRight size={16} /></button>}
         />
       )}
       {state === "error" && (
-        <div className="grid gap-12">
-          <div className="flex items-start gap-9 rounded-10 border border-warning-surface bg-warning-surface px-12 py-10 text-11 leading-145 text-warning" role="alert">
-            <ShieldCheck size={16} className="mt-1 shrink-0" />
+        <div className="grid gap-14">
+          <div className="flex items-start gap-9 rounded-10 border border-warning-surface bg-warning-surface px-13 py-12 text-11 leading-150 text-warning" role="alert">
+            <ShieldCheck size={17} className="mt-1 shrink-0" />
             <span>{message}</span>
           </div>
           <button className={primaryCta} onClick={() => go("login")}>Back to sign in <ArrowRight size={16} /></button>
