@@ -6,7 +6,7 @@ import rehypeKatex from "rehype-katex";
 import remarkMath from "remark-math";
 import "highlight.js/styles/github-dark.css";
 import "katex/dist/katex.min.css";
-import { askLearnTutor, errorMessage, getLearnChat, listLearnChats, uploadFileProblem, uploadLearnDocument, type AiCreditQuota, type LearnChatMessage, type LearnMode, type SavedLearnChat } from "../lib/api";
+import { askLearnTutor, errorMessage, getLearnChat, LearnStreamIncompleteError, listLearnChats, uploadFileProblem, uploadLearnDocument, type AiCreditQuota, type LearnChatMessage, type LearnMode, type LearnTutorInput, type SavedLearnChat } from "../lib/api";
 
 
 function formatLearnChatTitle(title: string) {
@@ -110,7 +110,10 @@ export function LearnWithAI({ theoryMode = false }: { theoryMode?: boolean }) {
   const [quota, setQuota] = useState<AiCreditQuota | null>(null);
   const [chatId, setChatId] = useState<string | undefined>();
   const [savedChats, setSavedChats] = useState<SavedLearnChat[]>([]);
+  const [historyLoading, setHistoryLoading] = useState(true);
+  const [historyError, setHistoryError] = useState("");
   const [historyOpen, setHistoryOpen] = useState(true);
+  const [retryTurn, setRetryTurn] = useState<{ input: LearnTutorInput; assistantIndex: number } | null>(null);
   const fileInput = useRef<HTMLInputElement>(null);
   const bottom = useRef<HTMLDivElement>(null);
   const composerInput = useRef<HTMLTextAreaElement>(null);
@@ -120,12 +123,62 @@ export function LearnWithAI({ theoryMode = false }: { theoryMode?: boolean }) {
   const sessionTitle = attachment?.title || fileTitle || activeTopic;
   const isTopicSession = Boolean(activeTopic && !attachment && !fileTitle);
 
+  async function runTutorRequest(input: LearnTutorInput, assistantIndex: number): Promise<boolean> {
+    const requestInput = { ...input, turnId: input.turnId ?? crypto.randomUUID() };
+    try {
+      const result = await askLearnTutor(requestInput, (chunk) => setMessages((current) => current.map((message, index) =>
+        index === assistantIndex ? { ...message, content: message.content + chunk, incomplete: false } : message
+      )));
+      setChatId(result.chatId);
+      setQuota(result.quota);
+      setRetryTurn(null);
+      setMessages((current) => current.map((message, index) => index === assistantIndex ? { ...message, incomplete: false } : message));
+      void listLearnChats().then(({ chats }) => setSavedChats(chats)).catch(() => undefined);
+      return true;
+    } catch (reason) {
+      if (!(reason instanceof LearnStreamIncompleteError)) throw reason;
+      const retryInput = { ...requestInput, chatId: reason.chatId ?? requestInput.chatId };
+      setRetryTurn({ input: retryInput, assistantIndex });
+      if (retryInput.chatId) setChatId(retryInput.chatId);
+      setMessages((current) => current.map((message, index) => index === assistantIndex ? { ...message, incomplete: true } : message));
+      setError(reason.message);
+      return false;
+    }
+  }
+
+  async function retryIncompleteAnswer() {
+    if (!retryTurn || busy) return;
+    const retry = retryTurn;
+    setBusy(true);
+    setError("");
+    setMessages((current) => current.map((message, index) =>
+      index === retry.assistantIndex ? { ...message, content: "", incomplete: false } : message
+    ));
+    try {
+      await runTutorRequest(retry.input, retry.assistantIndex);
+    } catch (reason) {
+      setMessages((current) => current.map((message, index) => index === retry.assistantIndex ? { ...message, incomplete: true } : message));
+      setError(errorMessage(reason, "The tutor could not retry that answer. Please try again."));
+    } finally { setBusy(false); }
+  }
+
   useEffect(() => {
     bottom.current?.scrollIntoView({ behavior: "smooth", block: "end" });
   }, [messages, busy]);
 
   useEffect(() => {
-    listLearnChats().then(({ chats }) => setSavedChats(chats)).catch(() => undefined);
+    let active = true;
+    listLearnChats()
+      .then(({ chats }) => {
+        if (active) setSavedChats(chats);
+      })
+      .catch((reason) => {
+        if (active) setHistoryError(errorMessage(reason, "Study history could not be loaded."));
+      })
+      .finally(() => {
+        if (active) setHistoryLoading(false);
+      });
+    return () => { active = false; };
   }, []);
 
   async function openSavedChat(id: string) {
@@ -141,6 +194,7 @@ export function LearnWithAI({ theoryMode = false }: { theoryMode?: boolean }) {
       setActiveTopic(chat.topic ?? "");
       setDocumentText(chat.documentText ?? "");
       setMessages(chat.messages);
+      setRetryTurn(null);
       setMode(theoryMode ? "theory" : [...chat.messages].reverse().find((message) => message.role === "user" && message.mode)?.mode ?? "tutor");
       setQuota(null);
     } catch (reason) { setError(errorMessage(reason, "We could not open that chat. Please try again.")); }
@@ -154,6 +208,7 @@ export function LearnWithAI({ theoryMode = false }: { theoryMode?: boolean }) {
     setFileTitle(""); setActiveTopic(""); setTopicInput(""); setDocumentText("");
     setAttachment(null);
     setMessages([]); setQuestion(""); setError("");
+    setRetryTurn(null);
   }
 
   async function chooseFile(file?: File) {
@@ -172,24 +227,22 @@ export function LearnWithAI({ theoryMode = false }: { theoryMode?: boolean }) {
       setChatId(result.chatId);
       setFileTitle(result.title);
       setQuestion("");
+      const assistantIndex = messages.length + 1;
       setMessages((current) => [...current,
         { role: "user", content: "Show me what this document covers.", mode: activeMode, attachmentName: result.title },
         { role: "assistant", content: "" },
       ]);
       setBusy(true);
       try {
-        const resultForLesson = await askLearnTutor({
+        const completed = await runTutorRequest({
           documentName: result.title,
           attachmentName: result.title,
           question: "Orient me to this document: explain what it is about, map its main topics, give me the central takeaway, and suggest useful ways to study it. Keep this introduction short; we will work through the sections after that.",
           history: [],
           chatId: result.chatId,
           mode: activeMode,
-        }, (chunk) => setMessages((current) => current.map((message, index) => index === current.length - 1 && message.role === "assistant" ? { ...message, content: message.content + chunk } : message)));
-        setChatId(resultForLesson.chatId);
-        setQuota(resultForLesson.quota);
-        setAttachment(null);
-        void listLearnChats().then(({ chats }) => setSavedChats(chats)).catch(() => undefined);
+        }, assistantIndex);
+        if (completed) setAttachment(null);
       } catch (reason) {
         setMessages((current) => current.slice(0, -2));
         setError(errorMessage(reason, "We read your document, but could not start the lesson. Ask a question to try again."));
@@ -204,7 +257,7 @@ export function LearnWithAI({ theoryMode = false }: { theoryMode?: boolean }) {
     }
   }
 
-  async function startTopicSession(event: FormEvent) {
+  async function startTopicSession(event: FormEvent | KeyboardEvent<HTMLTextAreaElement>) {
     event.preventDefault();
     const topic = topicInput.trim();
     if (topic.length < 2) { setError("Enter a topic with at least two characters."); return; }
@@ -215,6 +268,7 @@ export function LearnWithAI({ theoryMode = false }: { theoryMode?: boolean }) {
       setActiveTopic("");
       setFileTitle("Pasted study material");
       setDocumentText("");
+      const assistantIndex = 1;
       setMessages([
         { role: "user", content: "Show me what this material covers.", mode: activeMode },
         { role: "assistant", content: "" },
@@ -222,16 +276,13 @@ export function LearnWithAI({ theoryMode = false }: { theoryMode?: boolean }) {
       setTopicInput("");
       setBusy(true);
       try {
-        const result = await askLearnTutor({
+        await runTutorRequest({
           documentText: topic,
           documentName: "Pasted study material",
           question: "Orient me to this material: explain what it is about, map its main topics, give me the central takeaway, and suggest useful ways to study it. Keep this introduction short; we will work through the sections after that.",
           history: [],
           mode: activeMode,
-        }, (chunk) => setMessages((current) => current.map((message, index) => index === current.length - 1 && message.role === "assistant" ? { ...message, content: message.content + chunk } : message)));
-        setChatId(result.chatId);
-        setQuota(result.quota);
-        void listLearnChats().then(({ chats }) => setSavedChats(chats)).catch(() => undefined);
+        }, assistantIndex);
       } catch (reason) {
         setMessages([]);
         setFileTitle("");
@@ -251,17 +302,14 @@ export function LearnWithAI({ theoryMode = false }: { theoryMode?: boolean }) {
     setBusy(true);
     try {
       setMessages((current) => [...current, { role: "assistant", content: "" }]);
-      const result = await askLearnTutor({
-        topic,
+      await runTutorRequest({
+        topic: topic.length <= 200 ? topic : undefined,
         question: theoryMode
           ? `Start a theory quiz on “${topic}”. Act as an interactive examiner: ask one open-ended question at a time and wait for my answer. Do not reveal the answer before I respond. After each response, assess it, explain any gaps briefly, then ask the next question.`
           : topic,
         history: [],
         mode: activeMode,
-      }, (chunk) => setMessages((current) => current.map((message, index) => index === current.length - 1 && message.role === "assistant" ? { ...message, content: message.content + chunk } : message)));
-      setChatId(result.chatId);
-      void listLearnChats().then(({ chats }) => setSavedChats(chats)).catch(() => undefined);
-      setQuota(result.quota);
+      }, 1);
     } catch (reason) {
       setMessages([]);
       setError(errorMessage(reason, "Your tutor could not start this lesson. Please try again."));
@@ -276,19 +324,25 @@ export function LearnWithAI({ theoryMode = false }: { theoryMode?: boolean }) {
     // replies can be longer than that after streaming a full explanation.
     const history = messages.slice(-20).map((message) => ({ ...message, content: message.content.slice(0, 2000) }));
     setQuestion(""); setError(""); setBusy(true);
+    const assistantIndex = messages.length + 1;
     setMessages((current) => [...current, { role: "user", content: asked, mode: activeMode, ...(attachment?.ready ? { attachmentName: attachment.title } : {}) }]);
     try {
       setMessages((current) => [...current, { role: "assistant", content: "" }]);
       const tutorQuestion = theoryMode
         ? `${asked}\n\nContinue in theory examiner mode: assess my answer to the previous open-ended question, briefly explain what is correct or missing, then ask exactly one next question. If this is my first answer, ask one question based on the topic or attached material. Do not give away the answer before I respond.`
         : asked;
-      const result = await askLearnTutor({ documentText: documentText || undefined, documentName: attachment?.title ?? (fileTitle || undefined), topic: activeTopic || undefined, question: tutorQuestion, history, chatId, mode: activeMode }, (chunk) => setMessages((current) => current.map((message, index) => index === current.length - 1 && message.role === "assistant" ? { ...message, content: message.content + chunk } : message)));
-      setChatId(result.chatId);
-      if (attachment?.ready) setAttachment(null);
-      void listLearnChats().then(({ chats }) => setSavedChats(chats)).catch(() => undefined);
-      setQuota(result.quota);
+      const completed = await runTutorRequest({
+        documentText: documentText || undefined,
+        documentName: attachment?.title ?? (fileTitle || undefined),
+        topic: activeTopic || undefined,
+        question: tutorQuestion,
+        history,
+        chatId,
+        mode: activeMode,
+      }, assistantIndex);
+      if (completed && attachment?.ready) setAttachment(null);
     } catch (reason) {
-      setMessages((current) => current.slice(0, -1).filter((message, index, all) => !(index === all.length - 1 && message.role === "user")));
+      setMessages((current) => current.filter((_, index) => index !== assistantIndex && index !== assistantIndex - 1));
       setQuestion(asked);
       setError(errorMessage(reason, "Your tutor could not answer just now. Please try again."));
     } finally { setBusy(false); }
@@ -299,7 +353,11 @@ export function LearnWithAI({ theoryMode = false }: { theoryMode?: boolean }) {
   }
 
   function onComposerKeyDown(event: KeyboardEvent<HTMLTextAreaElement>) {
-    if (event.key === "Enter" && !event.shiftKey) { event.preventDefault(); void sendQuestion(); }
+    if (event.key === "Enter" && !event.shiftKey && !event.nativeEvent.isComposing) {
+      event.preventDefault();
+      if (sessionTitle) void sendQuestion();
+      else void startTopicSession(event);
+    }
   }
 
   function resetSession() {
@@ -334,14 +392,21 @@ export function LearnWithAI({ theoryMode = false }: { theoryMode?: boolean }) {
         </div>
         <div className="learn-history-heading mb-10 flex items-center justify-between px-5">
           <div><h2 className="m-0 text-13 font-bold tracking-[-.02em] text-ink">Study history</h2><p className="mb-0 mt-3 text-10 text-muted">Pick up where you left off</p></div>
-          <span className="learn-history-count">{savedChats.length}</span>
+          <span className="learn-history-count">{historyLoading ? "…" : savedChats.length}</span>
         </div>
         <nav className="learn-history-list flex min-h-0 flex-col gap-5 overflow-y-auto" aria-label="Recent study chats">
+          {historyLoading && <div className="learn-history-loading" role="status" aria-label="Loading study history">
+            {[0, 1, 2].map((item) => <div className="learn-history-skeleton" key={item} aria-hidden="true">
+              <span className="app-loading-skeleton" />
+              <span className="app-loading-skeleton" />
+            </div>)}
+          </div>}
+          {historyError && <p className="learn-history-empty" role="alert">{historyError}</p>}
           {savedChats.map((chat) => <button key={chat.id} aria-current={chat.id === chatId ? "page" : undefined} onClick={() => void openSavedChat(chat.id)} className={`learn-history-item text-left transition-colors ${chat.id === chatId ? "is-active" : ""}`}>
             <span className="learn-history-item-title block truncate">{formatLearnChatTitle(chat.title)}</span>
             <span className="learn-history-item-preview mt-4 block truncate">{chat.preview || "No messages yet"}</span>
           </button>)}
-          {!savedChats.length && <p className="learn-history-empty">Your study chats will appear here.</p>}
+          {!historyLoading && !historyError && !savedChats.length && <p className="learn-history-empty">Your study chats will appear here.</p>}
         </nav>
         </> : <button className="learn-history-toggle" type="button" aria-label="Open study history" title="Open study history" aria-expanded="false" onClick={() => setHistoryOpen(true)}><PanelLeftOpen size={18} strokeWidth={2.1} /></button>}
       </aside>
@@ -356,11 +421,19 @@ export function LearnWithAI({ theoryMode = false }: { theoryMode?: boolean }) {
         <details className="learn-history-mobile mb-8 rounded-10 border border-line bg-white px-11 py-8 md:hidden">
           <summary className="learn-history-mobile-trigger cursor-pointer text-12 font-semibold text-ink">
             <span>Study history</span>
-            <span className="learn-history-mobile-meta">{savedChats.length} chats <ChevronDown size={15} aria-hidden="true" /></span>
+            <span className="learn-history-mobile-meta">{historyLoading ? "Loading" : `${savedChats.length} chats`} <ChevronDown size={15} aria-hidden="true" /></span>
           </summary>
           <div className="mt-8 flex max-h-180 flex-col gap-4 overflow-y-auto">
             <button className="rounded-8 px-8 py-7 text-left text-11 font-semibold text-brand hover:bg-pale" onClick={startNewChat}>＋ New chat</button>
-            {savedChats.map((chat) => <button key={chat.id} onClick={() => void openSavedChat(chat.id)} className="rounded-8 border-2 border-line px-8 py-7 text-left hover:border-brand hover:bg-pale">
+            {historyLoading && <div className="learn-history-loading" role="status" aria-label="Loading study history">
+              {[0, 1, 2].map((item) => <div className="learn-history-skeleton" key={item} aria-hidden="true">
+                <span className="app-loading-skeleton" />
+                <span className="app-loading-skeleton" />
+              </div>)}
+            </div>}
+            {historyError && <p className="learn-history-empty" role="alert">{historyError}</p>}
+            {!historyLoading && !historyError && !savedChats.length && <p className="learn-history-empty">Your study chats will appear here.</p>}
+            {!historyLoading && savedChats.map((chat) => <button key={chat.id} onClick={() => void openSavedChat(chat.id)} className="rounded-8 border-2 border-line px-8 py-7 text-left hover:border-brand hover:bg-pale">
               <span className="block truncate text-11 font-semibold text-ink">{formatLearnChatTitle(chat.title)}</span>
               <span className="block truncate text-10 text-muted">{chat.preview}</span>
             </button>)}
@@ -384,6 +457,12 @@ export function LearnWithAI({ theoryMode = false }: { theoryMode?: boolean }) {
                     <div className={`learn-chat-message whitespace-pre-line break-words ${message.role === "user" ? "rounded-14 bg-brand px-14 py-10 text-white" : "pt-5 text-ink"}`}>
                       {message.role === "assistant" || message.mode === "math" ? renderTutorText(message.content) : message.content}
                     </div>
+                    {message.role === "assistant" && message.incomplete && retryTurn?.assistantIndex === index && <button
+                      type="button"
+                      onClick={() => void retryIncompleteAnswer()}
+                      disabled={busy}
+                      className="inline-flex min-h-34 items-center gap-6 rounded-9 border border-line bg-white px-10 py-6 text-12 font-semibold text-brand hover:border-brand disabled:opacity-50"
+                    ><RotateCcw size={14} /> Retry answer</button>}
                   </div>
                 </article>
               ))}
@@ -401,19 +480,20 @@ export function LearnWithAI({ theoryMode = false }: { theoryMode?: boolean }) {
             type="button"
             aria-pressed={mode === id}
             onClick={() => setMode(id)}
-            className={`inline-flex min-h-34 items-center gap-6 rounded-full border px-11 py-6 text-12 font-semibold transition-colors ${mode === id ? "border-brand bg-pale text-brand" : "border-line bg-white text-muted hover:border-brand hover:text-brand"}`}
+            disabled={Boolean(retryTurn)}
+            className={`inline-flex min-h-34 items-center gap-6 rounded-full border px-11 py-6 text-12 font-semibold transition-colors ${mode === id ? "border-brand bg-pale text-brand" : "border-line bg-white text-muted hover:border-brand hover:text-brand"} disabled:opacity-50`}
           ><Icon size={14} />{label}</button>)}
           <span className="ml-3 text-11 text-muted">{LEARN_MODES.find((item) => item.id === mode)?.description}</span>
         </div>}
         {!theoryMode && activeMode === "math" && <div className="mb-6 flex items-center justify-between gap-8 text-11 text-muted">
           <span>Use $...$ inline or $$...$$ for a display equation.</span>
-          <button type="button" onClick={insertMathTemplate} className="shrink-0 rounded-7 border border-line bg-white px-8 py-5 font-semibold text-brand hover:border-brand" aria-label="Insert a display equation">Insert equation</button>
+          <button type="button" onClick={insertMathTemplate} disabled={Boolean(retryTurn)} className="shrink-0 rounded-7 border border-line bg-white px-8 py-5 font-semibold text-brand hover:border-brand disabled:opacity-50" aria-label="Insert a display equation">Insert equation</button>
         </div>}
         <form className="learn-chat-composer sticky bottom-0 mb-8 grid grid-cols-[auto_1fr_auto] items-end gap-8 rounded-15 border border-line bg-white px-12 py-10 shadow-card focus-within:border-outline focus-within:shadow-focus" onSubmit={(event) => sessionTitle ? void sendQuestion(event) : void startTopicSession(event)}>
           {attachment && <div className="col-span-3 flex min-w-0 items-center gap-9 rounded-9 bg-pale px-12 py-10 text-13 text-ink" role="status"><FileText size={17} className="shrink-0 text-brand" /><span className="min-w-0 flex-1 truncate">{attachment.title}</span><span className="shrink-0 text-12 text-muted">{uploading ? "Uploading…" : attachment.ready ? "Ready" : "Preparing…"}</span></div>}
           <button className="grid size-40 max-760:size-44 place-items-center rounded-10 text-muted hover:bg-pale hover:text-brand" type="button" aria-label="Attach a document" disabled={uploading || Boolean(attachment)} onClick={() => fileInput.current?.click()}><Paperclip size={19} /></button>
-          <textarea ref={composerInput} className="learn-chat-input max-h-140 min-h-40 resize-none border-0 bg-transparent py-8 text-16 leading-150 text-ink outline-0 placeholder:text-muted" rows={1} value={sessionTitle ? question : topicInput} onChange={(event) => sessionTitle ? setQuestion(event.target.value) : setTopicInput(event.target.value)} onKeyDown={sessionTitle ? onComposerKeyDown : undefined} placeholder={sessionTitle ? (activeMode === "math" ? "Ask about a problem or enter an expression..." : isTopicSession ? `${theoryMode ? "Answer or ask about" : "Ask about"} ${activeTopic}...` : "Ask a question about your document...") : (theoryMode ? "Enter a topic to be quizzed on..." : activeMode === "math" ? "Start with a topic, problem, or equation..." : activeMode === "research" ? "What would you like to research?" : activeMode === "writing" ? "What are you writing or working on?" : "Start with a topic...")} disabled={busy} aria-label={sessionTitle ? "Ask your AI tutor" : "Topic to learn"} aria-keyshortcuts={sessionTitle ? "Enter" : undefined} />
-          <button className="grid size-40 max-760:size-44 place-items-center rounded-10 bg-brand text-white disabled:cursor-not-allowed disabled:opacity-40" type="submit" aria-label={sessionTitle ? "Send question" : "Start learning"} disabled={sessionTitle ? (!question.trim() || busy || uploading || (!attachment?.ready && !documentText && !activeTopic && !(chatId && fileTitle))) : topicInput.trim().length < 2}><ArrowUp size={19} /></button>
+          <textarea ref={composerInput} className="learn-chat-input max-h-140 min-h-40 resize-none border-0 bg-transparent py-8 text-16 leading-150 text-ink outline-0 placeholder:text-muted" rows={1} value={sessionTitle ? question : topicInput} onChange={(event) => sessionTitle ? setQuestion(event.target.value) : setTopicInput(event.target.value)} onKeyDown={onComposerKeyDown} placeholder={sessionTitle ? (activeMode === "math" ? "Ask about a problem or enter an expression..." : isTopicSession ? `${theoryMode ? "Answer or ask about" : "Ask about"} ${activeTopic}...` : "Ask a question about your document...") : (theoryMode ? "Enter a topic to be quizzed on..." : activeMode === "math" ? "Ask a question, enter a problem, or write an equation..." : activeMode === "research" ? "What would you like to research?" : activeMode === "writing" ? "What are you writing or working on?" : "Ask a question or enter a topic...")} disabled={busy || Boolean(retryTurn)} aria-label={sessionTitle ? "Ask your AI tutor" : theoryMode ? "Topic to quiz" : "Ask your first question"} aria-keyshortcuts="Enter" />
+          <button className="grid size-40 max-760:size-44 place-items-center rounded-10 bg-brand text-white disabled:cursor-not-allowed disabled:opacity-40" type="submit" aria-label={sessionTitle ? "Send question" : "Start learning"} disabled={sessionTitle ? (!question.trim() || busy || Boolean(retryTurn) || uploading || (!attachment?.ready && !documentText && !activeTopic && !(chatId && fileTitle))) : topicInput.trim().length < 2 || Boolean(retryTurn) || busy}><ArrowUp size={19} /></button>
         </form>
         <p className="mb-14 text-center text-12 text-muted">AI can make mistakes. Check important details against your original material.</p>
         <input ref={fileInput} className="hidden" type="file" accept="application/pdf,.pdf,application/vnd.openxmlformats-officedocument.wordprocessingml.document,.docx" onChange={(event) => void chooseFile(event.target.files?.[0])} />

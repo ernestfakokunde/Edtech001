@@ -1,4 +1,4 @@
-import { ArrowRight, Brain, CircleCheck, Clock3, Sparkles, Upload, Zap, ChevronRight, Menu } from "lucide-react";
+import { ArrowRight, Brain, CircleCheck, Clock3, Upload, Zap, ChevronRight, Menu } from "lucide-react";
 import { BrandCarousel } from "../components/BrandCarousel";
 import { go } from "../components/Layout";
 import { BrandLogo } from "../components/BrandLogo";
@@ -32,7 +32,7 @@ export function Home() {
           </header>
           {menuOpen && <nav className="landing-mobile-nav" aria-label="Mobile navigation"><button onClick={() => { setMenuOpen(false); scrollToFeatures(); }}>Features</button><button onClick={() => { setMenuOpen(false); go("hierarchy"); }}>Courses</button><button onClick={() => { setMenuOpen(false); scrollToPricing(); }}>Pricing</button><button onClick={() => { setMenuOpen(false); go("login"); }}>Sign in</button></nav>}
           <div className="landing-browser-content">
-            <div className="landing-hero-badge"><Sparkles size={13} /> Study smarter with RecappEdu <button onClick={scrollToFeatures}>See how <ArrowRight size={12} /></button></div>
+            <div className="landing-hero-badge"><Brain size={13} /> Study smarter with RecappEdu <button onClick={scrollToFeatures}>See how <ArrowRight size={12} /></button></div>
             <h1>Turn your notes and past papers<br /><span>into exam-ready practice</span></h1>
             <p>Create AI flashcards, practice quizzes, and theory questions from your course material.</p>
             <div className="landing-hero-actions"><button className="landing-download" onClick={() => go("learn")}>Build my study desk <ChevronRight size={16} /></button><button className="landing-contact" onClick={() => go("hierarchy")}>Explore courses</button></div>

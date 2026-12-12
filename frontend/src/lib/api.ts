@@ -442,7 +442,16 @@ export async function generateStudySetFromText(input: { documentText: string; ti
 }
 
 export type LearnMode = "tutor" | "math" | "research" | "writing" | "theory"
-export type LearnChatMessage = { role: "user" | "assistant"; content: string; mode?: LearnMode; attachmentName?: string; quizSet?: GeneratedSet }
+export type LearnChatMessage = { role: "user" | "assistant"; content: string; mode?: LearnMode; attachmentName?: string; quizSet?: GeneratedSet; incomplete?: boolean; turnId?: string }
+export type LearnTutorInput = { documentText?: string; documentName?: string; appendDocument?: boolean; attachmentName?: string; topic?: string; question: string; history: LearnChatMessage[]; chatId?: string; quizSetId?: string; mode?: LearnMode; turnId?: string }
+export class LearnStreamIncompleteError extends Error {
+  chatId?: string
+  constructor(message: string, chatId?: string) {
+    super(message)
+    this.name = "LearnStreamIncompleteError"
+    this.chatId = chatId
+  }
+}
 export type SavedLearnChat = { id: string; title: string; updatedAt: string; preview?: string }
 export async function listLearnChats() {
   return request<{ chats: SavedLearnChat[] }>("/api/learn/history", { method: "GET" })
@@ -466,7 +475,7 @@ export async function uploadLearnDocument(file: File, chatId?: string): Promise<
   return { title: body.title, chatId: body.chatId }
 }
 export async function askLearnTutor(
-  input: { documentText?: string; documentName?: string; appendDocument?: boolean; attachmentName?: string; topic?: string; question: string; history: LearnChatMessage[]; chatId?: string; quizSetId?: string; mode?: LearnMode },
+  input: LearnTutorInput,
   onChunk: (chunk: string) => void,
 ): Promise<{ quota: AiCreditQuota; chatId: string }> {
   const send = async () => fetchWithOfflineMessage(`${API_URL}/api/learn/chat`, {
@@ -480,22 +489,26 @@ export async function askLearnTutor(
     const body = await response.json().catch(() => ({})) as { message?: string }
     throw apiError(response, body.message)
   }
-  if (!response.body) throw new Error("Your tutor could not start a response. Please try again.")
+  if (!response.body) throw new LearnStreamIncompleteError("The reply stream could not be opened. Please retry it.", input.chatId)
 
   const reader = response.body.getReader()
   const decoder = new TextDecoder()
   let buffer = ""
   let quota: AiCreditQuota | undefined
-  let chatId: string | undefined
+  let chatId: string | undefined = input.chatId
   let streamError: string | undefined
+  let streamIncomplete = false
+  let completed = false
   const consume = (event: string) => {
     const data = event.split("\n").filter((line) => line.startsWith("data:")).map((line) => line.slice(5).trim()).join("\n")
     if (!data || data === "[DONE]") return
-    const message = JSON.parse(data) as { content?: string; quota?: AiCreditQuota; chatId?: string; error?: string }
+    const message = JSON.parse(data) as { content?: string; quota?: AiCreditQuota; chatId?: string; error?: string; incomplete?: boolean; complete?: boolean; done?: boolean }
     if (typeof message.content === "string") onChunk(message.content)
     if (message.quota) quota = message.quota
     if (message.chatId) chatId = message.chatId
     if (message.error) streamError = message.error
+    if (message.incomplete) streamIncomplete = true
+    if (message.complete === true && message.done === true) completed = true
   }
   try {
     while (true) {
@@ -507,9 +520,16 @@ export async function askLearnTutor(
       if (done) break
     }
     if (buffer.trim()) consume(buffer)
+  } catch {
+    throw new LearnStreamIncompleteError("The reply was interrupted before the server confirmed it was complete.", chatId)
   } finally { reader.releaseLock() }
-  if (streamError) throw new Error(streamError)
-  if (!quota || !chatId) throw new Error("The tutor response ended before it was complete. Please try again.")
+  if (streamError) {
+    if (streamIncomplete) throw new LearnStreamIncompleteError(streamError, chatId)
+    throw new Error(streamError)
+  }
+  if (!completed || !quota || !chatId) {
+    throw new LearnStreamIncompleteError("The reply ended before completion was confirmed. Please retry it.", chatId)
+  }
   return { quota, chatId }
 }
 

@@ -7,10 +7,11 @@ import {
   History,
   Layers3,
   Plus,
-  Sparkles,
   Crown,
   Search,
+  Trophy,
   X,
+  Zap,
 } from "lucide-react";
 import { useEffect, useRef, useState } from "react";
 import { go } from "../components/Layout";
@@ -31,7 +32,10 @@ export function Dashboard({ profile }: { profile: AuthProfile | null }) {
   const [courseError, setCourseError] = useState("");
   const [savingCourse, setSavingCourse] = useState(false);
   const [activePro, setActivePro] = useState(() => isProActive(profile?.subscriptionPlan, profile?.tier, profile?.premiumUntil));
+  const [planLoading, setPlanLoading] = useState(!profile);
   const [quota, setQuota] = useState<GenerationQuota | null>(null);
+  const [quotaLoading, setQuotaLoading] = useState(true);
+  const [coursesLoading, setCoursesLoading] = useState(true);
   const dashboardSearchActions = [
     { title: "Create practice", detail: "Make flashcards or a quiz from a PDF", route: "generate", terms: "practice pdf flashcards quiz create" },
     { title: "Browse course library", detail: "Find study materials by course", route: "hierarchy", terms: "browse course library materials find" },
@@ -48,9 +52,10 @@ export function Dashboard({ profile }: { profile: AuthProfile | null }) {
     // in the empty state instead of blanking the whole dashboard.
     getMyCourses()
       .then((result) => { setSchool(result.school); setCourses(result.courses); })
-      .catch(() => { /* the courses card falls back to its empty state */ });
-    getMyXp().then((account) => setActivePro(isProActive(profile?.subscriptionPlan, account.tier, account.premiumUntil))).catch(() => undefined);
-    getGenerationQuota().then(setQuota).catch(() => undefined);
+      .catch(() => { /* the courses card falls back to its empty state */ })
+      .finally(() => setCoursesLoading(false));
+    getMyXp().then((account) => setActivePro(isProActive(profile?.subscriptionPlan, account.tier, account.premiumUntil))).catch(() => undefined).finally(() => setPlanLoading(false));
+    getGenerationQuota().then(setQuota).catch(() => undefined).finally(() => setQuotaLoading(false));
   }, []);
 
   useEffect(() => {
@@ -99,7 +104,7 @@ export function Dashboard({ profile }: { profile: AuthProfile | null }) {
       {firstPractice && (
         <section className="dashboard-first-practice mb-24 grid grid-cols-[minmax(0,1fr)_minmax(240px,.72fr)] items-center gap-24 overflow-hidden rounded-20 border border-[#e5dcf4] bg-[linear-gradient(135deg,#f8f5fcaa,#eee8fa66)] px-[clamp(22px,3vw,38px)] py-24 shadow-[0_18px_38px_#6d4cc214] max-760:grid-cols-1 max-760:rounded-20 max-760:px-20 max-760:py-22">
           <div className="max-w-[560px] text-ink [&_.eyebrow]:mb-9 [&_.eyebrow]:text-brand [&_h2]:mb-8 [&_h2]:text-[clamp(23px,3vw,30px)] [&>p:not(.eyebrow)]:m-0 [&>p:not(.eyebrow)]:max-w-[500px] [&>p:not(.eyebrow)]:text-13 [&>p:not(.eyebrow)]:leading-160 [&>p:not(.eyebrow)]:text-muted">
-            <p className="eyebrow mb-17 flex items-center gap-8 text-10 font-bold uppercase tracking-[.13em] text-brand"><Sparkles size={14} /> Your study desk</p>
+            <p className="eyebrow mb-17 flex items-center gap-8 text-10 font-bold uppercase tracking-[.13em] text-brand"><BookOpen size={14} /> Your study desk</p>
             <h2>Turn your notes into practice</h2>
             <p>Upload a course PDF to make flashcards or a quiz you can take right away.</p>
             <div className="mt-16 flex flex-wrap gap-9">
@@ -114,20 +119,21 @@ export function Dashboard({ profile }: { profile: AuthProfile | null }) {
       {!firstPractice && <section className="dashboard-action-section mb-24" aria-label="Quick study actions">
         <h2 className="mb-10 font-grotesk text-16 font-bold tracking-[-.025em] text-ink">Pick your next step</h2>
         <div className="grid grid-cols-3 gap-12 max-760:grid-cols-1">
-          <QuickAction icon={<Sparkles size={17} />} title="Create practice" detail="Turn a PDF into flashcards or a quiz" onClick={() => go("generate")} />
+          <QuickAction icon={<FileText size={17} />} title="Create practice" detail="Turn a PDF into flashcards or a quiz" onClick={() => go("generate")} />
           <QuickAction icon={<FileText size={17} />} title="Browse course library" detail="Find study materials by course" onClick={() => go("hierarchy")} />
           <QuickAction icon={<History size={17} />} title="Continue studying" detail="Open your saved sets and results" onClick={() => go("history")} />
         </div>
       </section>}
 
 
-      {!activePro && <section className="order-last mt-18 flex items-center gap-17 rounded-18 border border-[#e5dcf4] bg-[linear-gradient(110deg,#f6f1fc,#fbfaff_70%)] px-22 py-20 shadow-[0_10px_28px_#6d4cc20c] max-[640px]:flex-wrap max-[640px]:items-start [&>.primary-button]:shrink-0 max-[640px]:[&>.primary-button]:w-full">
+      {!activePro && !planLoading && <section className="order-last mt-18 flex items-center gap-17 rounded-18 border border-[#e5dcf4] bg-[linear-gradient(110deg,#f6f1fc,#fbfaff_70%)] px-22 py-20 shadow-[0_10px_28px_#6d4cc20c] max-[640px]:flex-wrap max-[640px]:items-start [&>.primary-button]:shrink-0 max-[640px]:[&>.primary-button]:w-full">
         <div className="grid size-44 shrink-0 place-items-center rounded-14 bg-brand text-white"><Crown size={20} /></div>
         <div className="flex-1 max-[640px]:min-w-[calc(100%-65px)] [&_.eyebrow]:mb-4 [&_.eyebrow]:text-10 [&_.eyebrow]:font-extrabold [&_.eyebrow]:uppercase [&_.eyebrow]:tracking-[.08em] [&_h2]:m-0 [&_h2]:font-grotesk [&_h2]:text-18 [&_h2]:font-bold [&_h2]:text-ink [&_p]:mb-0 [&_p]:mt-4 [&_p]:text-12 [&_p]:text-ink/75"><span className="eyebrow mb-17 flex items-center gap-8 text-10 font-bold uppercase tracking-[.13em] text-brand">RecappEdu Pro</span><h2>Practice without limits</h2><p>Get 100 AI credits monthly with Basic: ₦499 for month one, then ₦999/month.</p></div>
         <button className="primary-button inline-flex min-h-40 max-w-full items-center justify-center gap-7 whitespace-normal rounded-9 bg-[#2563eb] px-14 text-12 font-bold leading-[1.25] text-white shadow-[0_7px_18px_rgba(37,99,235,.14)] transition-[transform,background,box-shadow] duration-200 hover:-translate-y-2 hover:bg-[#1d4ed8] hover:shadow-[0_10px_22px_rgba(37,99,235,.19)]" onClick={() => go("profile")}>Choose a plan <ArrowRight size={16} /></button>
       </section>}
-      {quota && quota.limit !== null && <section className={`mt-0 mb-24 flex flex-wrap items-center gap-8 rounded-11 border border-[#e5dcf4] bg-[#faf8fe] px-13 py-11 text-11 text-brand [&>span]:min-w-0 [&>span]:flex-[1_1_240px] [&>span]:leading-[1.5] [&>button]:ml-auto [&>button]:flex-none [&>button]:cursor-pointer [&>button]:rounded-8 [&>button]:border-0 [&>button]:px-12 [&>button]:py-7 [&>button]:text-11 [&>button]:font-bold [&>button]:text-white ${quota.remaining === 0 ? "border-amber-200 bg-amber-50 text-warning" : ""}`}>
-        <Sparkles size={14} />
+      {planLoading && <section className="order-last mt-18 flex items-center gap-17 rounded-18 border border-line bg-white px-22 py-20" aria-busy="true"><span className="sr-only" role="status">Loading your plan status</span><span className="app-loading-skeleton size-44 rounded-14" /><span className="app-loading-skeleton h-12 w-[240px] max-w-[65%]" /></section>}
+      {quotaLoading ? <section className="mb-24 flex items-center gap-10 rounded-11 border border-line bg-white px-13 py-13" aria-busy="true"><span className="sr-only" role="status">Loading AI credits</span><span className="app-loading-skeleton size-14 rounded-full" /><span className="app-loading-skeleton h-11 w-220 max-w-[70%]" /></section> : quota && quota.limit !== null && <section className={`mt-0 mb-24 flex flex-wrap items-center gap-8 rounded-11 border border-[#e5dcf4] bg-[#faf8fe] px-13 py-11 text-11 text-brand [&>span]:min-w-0 [&>span]:flex-[1_1_240px] [&>span]:leading-[1.5] [&>button]:ml-auto [&>button]:flex-none [&>button]:cursor-pointer [&>button]:rounded-8 [&>button]:border-0 [&>button]:px-12 [&>button]:py-7 [&>button]:text-11 [&>button]:font-bold [&>button]:text-white ${quota.remaining === 0 ? "border-amber-200 bg-amber-50 text-warning" : ""}`}>
+        <Zap size={14} />
         <span><strong>{quotaPlanName(quota.tier)} plan:</strong> {quota.remaining} of {quota.limit} AI credits left this month{quota.resetsAt ? ` · resets ${new Date(quota.resetsAt).toLocaleDateString()}` : ""}.</span>
         <button type="button" className="bg-brand" onClick={() => go(quota.remaining === 0 ? "profile" : "generate")}>{quota.remaining === 0 ? "View plans" : "Practice now"}</button>
       </section>}
@@ -137,7 +143,9 @@ export function Dashboard({ profile }: { profile: AuthProfile | null }) {
 
       <DashboardSection title="Your courses" action="Manage" onAction={() => go("profile")}>
         <div className="grid auto-rows-fr grid-cols-[repeat(auto-fit,minmax(220px,1fr))] gap-14">
-          {courses.length === 0 ? (
+          {coursesLoading ? (
+            <div className="grid min-h-[145px] content-center gap-12 rounded-16 border border-line bg-white p-18" aria-busy="true"><span className="sr-only" role="status">Loading your courses</span><span className="app-loading-skeleton h-12 w-2/5" /><span className="app-loading-skeleton h-10 w-4/5" /><span className="app-loading-skeleton h-34 w-full rounded-9" /></div>
+          ) : courses.length === 0 ? (
             <div className="grid min-h-[145px] place-content-center justify-items-center gap-7 rounded-16 border border-dashed border-outline bg-[#faf8fe] p-18 text-center text-muted [&>svg]:text-brand [&>strong]:font-grotesk [&>strong]:text-14 [&>strong]:text-ink [&>span]:text-11"><BookOpen size={20} /><strong>No course added yet</strong><span>Browse course PDFs or add a course on your profile.</span></div>
           ) : (
             courses.slice(0, 4).map((course) => (
@@ -146,7 +154,7 @@ export function Dashboard({ profile }: { profile: AuthProfile | null }) {
                   <strong>{course.code}</strong>
                   <small>{course.title}</small>
                 </div>
-                <button className="mt-5 inline-flex min-h-44 w-full items-center justify-center gap-6 rounded-9 border border-line bg-white px-12 text-12 font-semibold text-muted transition-colors duration-200 hover:border-outline hover:text-brand disabled:cursor-default disabled:opacity-50" onClick={() => go(`generate/${encodeURIComponent(course.id)}`)}><Sparkles size={14} /> Practice</button>
+                <button className="mt-5 inline-flex min-h-44 w-full items-center justify-center gap-6 rounded-9 border border-line bg-white px-12 text-12 font-semibold text-muted transition-colors duration-200 hover:border-outline hover:text-brand disabled:cursor-default disabled:opacity-50" onClick={() => go(`generate/${encodeURIComponent(course.id)}`)}><FileText size={14} /> Practice</button>
               </article>
             ))
           )}
@@ -167,10 +175,10 @@ export function Dashboard({ profile }: { profile: AuthProfile | null }) {
 
 
       <details className="dashboard-fold mt-30"><summary>More ways to study</summary><section className="mt-14 grid gap-9 [&_button]:flex [&_button]:w-full [&_button]:items-center [&_button]:gap-12 [&_button]:rounded-13 [&_button]:border [&_button]:border-[#e5dcf4] [&_button]:bg-[#faf8fe] [&_button]:px-16 [&_button]:py-14 [&_button]:text-left [&_button]:text-brand [&_button_span]:flex-1 [&_button_strong]:block [&_button_strong]:text-12 [&_button_strong]:text-ink [&_button_small]:mt-3 [&_button_small]:block [&_button_small]:text-10 [&_button_small]:text-muted">
-        <button onClick={() => go("generate")}><Sparkles size={16} /><span><strong>Create from my PDF</strong><small>Private AI practice set</small></span><ArrowRight size={16} /></button>
+        <button onClick={() => go("generate")}><FileText size={16} /><span><strong>Create from my PDF</strong><small>Private AI practice set</small></span><ArrowRight size={16} /></button>
         <button onClick={() => go("hierarchy")}><FileText size={16} /><span><strong>Browse course library</strong><small>Find PDFs by course</small></span><ArrowRight size={16} /></button>
         <button onClick={() => go("history")}><History size={16} /><span><strong>My quizzes</strong><small>Saved quizzes and answer keys</small></span><ArrowRight size={16} /></button>
-        <button onClick={() => go("rewards")}><Sparkles size={16} /><span><strong>Rewards</strong><small>XP, invites and promo codes</small></span><ArrowRight size={16} /></button>
+        <button onClick={() => go("rewards")}><Trophy size={16} /><span><strong>Rewards</strong><small>XP, invites and promo codes</small></span><ArrowRight size={16} /></button>
       </section></details>
     </main>
   );

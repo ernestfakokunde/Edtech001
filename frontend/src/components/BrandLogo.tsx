@@ -10,7 +10,7 @@ export function BrandLogo({ className = "h-38", alt = "RecappEdu" }: BrandLogoPr
   return (
     <span
       aria-label={alt}
-      className={`inline-flex max-w-full items-center gap-9 whitespace-nowrap text-ink ${className}`}
+      className={`brand-logo inline-flex max-w-full items-center gap-9 whitespace-nowrap text-ink ${className}`}
       role="img"
     >
       <img alt="" className="aspect-square h-full w-auto shrink-0 object-contain" src={recappEduMark} />

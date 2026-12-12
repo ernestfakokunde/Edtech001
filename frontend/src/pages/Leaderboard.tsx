@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState } from "react";
 import {
   ArrowRight, Award, CalendarDays, ChevronDown, ChevronUp, CircleAlert, Crown, Globe2,
-  GraduationCap, Loader2, Medal, Minus, RefreshCw, Sparkles, Timer, Trophy, Users,
+  CirclePlus, GraduationCap, Loader2, Medal, Minus, RefreshCw, Timer, Trophy, Users,
 } from "lucide-react";
 import { PageFrame, go } from "../components/Layout";
 import {
@@ -66,7 +66,7 @@ function movementCopy(delta: number | null, range: LeaderboardRange) {
 
 function MovementBadge({ delta }: { delta: number | null }) {
   if (delta === null) {
-    return <span className="lb-move is-new" title="New to this board" aria-label="New to this board"><Sparkles size={11} /><span>New</span></span>;
+    return <span className="lb-move is-new" title="New to this board" aria-label="New to this board"><CirclePlus size={11} /><span>New</span></span>;
   }
   if (delta > 0) {
     return <span className="lb-move is-up" title={`Up ${delta} place${delta === 1 ? "" : "s"}`} aria-label={`Up ${delta} place${delta === 1 ? "" : "s"}`}><ChevronUp size={12} /><span>{delta}</span></span>;
@@ -243,7 +243,7 @@ export function LeaderboardPage() {
             <small>{levelProgress} / 200 XP to Level {(current?.level ?? 1) + 1}</small>
           </div>
 
-          <p className="lb-hero-message"><Sparkles size={12} /><span>{motivation}</span></p>
+          <p className="lb-hero-message"><Trophy size={12} /><span>{motivation}</span></p>
         </section>
 
         <section className="lb-filters" aria-label="Leaderboard filters">
@@ -293,7 +293,7 @@ export function LeaderboardPage() {
                   : `No one has earned XP ${range === "weekly" ? "this week" : "this month"} yet. Be the first to set the pace.`}
             </p>
             <button className="lb-state-button" onClick={() => go(scope === "university" && !hasUniversity ? "profile" : "rewards")}>
-              {scope === "university" && !hasUniversity ? <><GraduationCap size={14} />Add school details</> : <><Sparkles size={14} />Earn XP</>}
+              {scope === "university" && !hasUniversity ? <><GraduationCap size={14} />Add school details</> : <><Trophy size={14} />Earn XP</>}
               <ArrowRight size={14} />
             </button>
           </section>

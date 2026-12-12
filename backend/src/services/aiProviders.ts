@@ -19,13 +19,13 @@ export type AiProvider = {
   /** Gemini-only completion with Google Search grounding for cited research. */
   completeGrounded?(system: string, userText: string): Promise<AiProviderCompletion>
   /**
-   * Streaming variant for the study tutor. Yields text chunks as the model
-   * writes them so the UI can show an answer building up instead of a spinner
-   * for the whole round trip. Generation (JSON arrays) does not stream: it has
-   * to be parsed and validated as a whole before anything is stored.
+   * Streaming variant for the study tutor. Emits text chunks followed by an
+   * explicit completion event so the caller can reject truncated answers.
    */
-  completeStream?(system: string, userText: string, document?: { pdfBase64: string }): AsyncGenerator<string>
+  completeStream?(system: string, userText: string, document?: { pdfBase64: string }): AsyncGenerator<AiProviderStreamEvent>
 }
+
+export type AiProviderStreamEvent = { type: 'text'; text: string } | { type: 'completion'; complete: boolean }
 
 export type AiProviderCompletion = {
   text: string
@@ -70,7 +70,7 @@ type ProviderInput = {
     system: string,
     userText: string,
     document?: { pdfBase64: string },
-  ) => AsyncGenerator<string>
+  ) => AsyncGenerator<AiProviderStreamEvent>
 }
 
 function isRecord(value: unknown): value is Record<string, unknown> {
@@ -96,6 +96,7 @@ const MAX_BACKOFF_MS = 8000
 // chat in its loading state indefinitely. Longer generation jobs keep the
 // existing retry behavior.
 const CHAT_PROVIDER_TIMEOUT_MS = 45_000
+const GEMINI_CHAT_PROVIDER_TIMEOUT_MS = 90_000
 
 function sleep(ms: number) {
   return new Promise((resolve) => setTimeout(resolve, ms))
@@ -169,6 +170,7 @@ async function postJson(
 
 const MAX_TOKENS = 16384
 const MAX_CHAT_TOKENS = 1200
+const MAX_GEMINI_CHAT_TOKENS = 2400
 
 /** Anthropic Messages API — https://platform.anthropic.com/docs/api/messages */
 async function completeAnthropic(config: Required<Pick<AiProviderConfig, 'apiKey' | 'model'>>, system: string, userText: string, _document?: { pdfBase64: string }, format: 'json' | 'text' = 'json'): Promise<AiProviderCompletion> {
@@ -210,7 +212,7 @@ async function* streamAnthropic(
   config: Required<Pick<AiProviderConfig, 'apiKey' | 'model'>>,
   system: string,
   userText: string,
-): AsyncGenerator<string> {
+): AsyncGenerator<AiProviderStreamEvent> {
   const controller = new AbortController()
   const timer = setTimeout(() => controller.abort(), CHAT_PROVIDER_TIMEOUT_MS)
   let response: Response
@@ -246,7 +248,8 @@ async function* streamAnthropic(
   const reader = response.body.getReader()
   const decoder = new TextDecoder()
   let buffer = ''
-  let sawStop = false
+  let sawMessageStop = false
+  let stopReason: string | null = null
   try {
     while (true) {
       const { value, done } = await reader.read()
@@ -258,17 +261,22 @@ async function* streamAnthropic(
         const lines = event.split('\n')
         const dataLine = lines.find((line) => line.startsWith('data:'))
         if (!dataLine) continue
-        if (dataLine.slice(5).trim() === '[DONE]') { sawStop = true; return }
+        if (dataLine.slice(5).trim() === '[DONE]') { sawMessageStop = true; continue }
         const data = safeJson(dataLine.slice(5))
-        if (!isRecord(data) || data.type !== 'content_block_delta') continue
+        if (!isRecord(data)) continue
+        if (data.type === 'message_stop') sawMessageStop = true
+        if (data.type === 'message_delta' && isRecord(data.delta) && typeof data.delta.stop_reason === 'string') {
+          stopReason = data.delta.stop_reason
+        }
+        if (data.type !== 'content_block_delta') continue
         const delta = data.delta
-        if (isRecord(delta) && typeof delta.text === 'string' && delta.text) yield delta.text
+        if (isRecord(delta) && typeof delta.text === 'string' && delta.text) yield { type: 'text', text: delta.text }
       }
     }
   } catch (reason) {
     throw new AiProviderTransportError('Anthropic', reason instanceof Error ? reason.message : 'stream interrupted')
   }
-  if (!sawStop) throw new AiProviderTransportError('Anthropic', 'stream ended without message_stop')
+  yield { type: 'completion', complete: sawMessageStop && (stopReason === 'end_turn' || stopReason === 'stop_sequence') }
 }
 
 /**
@@ -335,7 +343,7 @@ async function* streamOpenAiCompatible(
   system: string,
   userText: string,
   document?: { pdfBase64: string },
-): AsyncGenerator<string> {
+): AsyncGenerator<AiProviderStreamEvent> {
   const baseUrl = config.baseUrl.replace(/\/+$/, '')
   const controller = new AbortController()
   const timer = setTimeout(() => controller.abort(), CHAT_PROVIDER_TIMEOUT_MS)
@@ -372,8 +380,9 @@ async function* streamOpenAiCompatible(
   const decoder = new TextDecoder()
   let buffer = ''
   let sawDone = false
+  let finishReason: string | undefined
   try {
-    while (true) {
+    streamLoop: while (true) {
       const { value, done } = await reader.read()
       if (done) break
       buffer += decoder.decode(value, { stream: true })
@@ -383,19 +392,21 @@ async function* streamOpenAiCompatible(
         const trimmed = line.trim()
         if (!trimmed.startsWith('data:')) continue
         const payload = trimmed.slice(5).trim()
-        if (payload === '[DONE]') { sawDone = true; return }
+        if (payload === '[DONE]') { sawDone = true; break streamLoop }
         const data = safeJson(payload)
         if (!isRecord(data) || !Array.isArray(data.choices)) continue
         const choice = data.choices[0]
-        if (!isRecord(choice) || !isRecord(choice.delta)) continue
+        if (!isRecord(choice)) continue
+        if (typeof choice.finish_reason === 'string') finishReason = choice.finish_reason
+        if (!isRecord(choice.delta)) continue
         const content = choice.delta.content
-        if (typeof content === 'string' && content) yield content
+        if (typeof content === 'string' && content) yield { type: 'text', text: content }
       }
     }
   } catch (reason) {
     throw new AiProviderTransportError(providerLabel, reason instanceof Error ? reason.message : 'stream interrupted')
   }
-  if (!sawDone) throw new AiProviderTransportError(providerLabel, 'stream ended without [DONE]')
+  yield { type: 'completion', complete: sawDone && finishReason === 'stop' }
 }
 
 /** Google Gemini generateContent API — https://ai.google.dev/api/generate-content */
@@ -511,57 +522,98 @@ async function completeGemini(config: Required<Pick<AiProviderConfig, 'apiKey' |
  * `generateContentStream` yields `GenerateContentResponse` objects whose
  * `.text` holds the next chunk; concatenating them gives the full reply.
  *
- * Only the primary model is used for chat — the multi-model cascade is for
- * structured generation, where a wrong shape costs a whole round trip.
+ * If Gemini finishes without usable text, configured sibling models are tried
+ * before the failure is returned to the chat service.
  */
 async function* streamGemini(
   config: Required<Pick<AiProviderConfig, 'apiKey' | 'model'>> & { fallbackModels?: string[] },
   system: string,
   userText: string,
   document?: { pdfBase64: string },
-): AsyncGenerator<string> {
+): AsyncGenerator<AiProviderStreamEvent> {
   const ai = new GoogleGenAI({ apiKey: config.apiKey })
-  const controller = new AbortController()
-  const timer = setTimeout(() => controller.abort(), CHAT_PROVIDER_TIMEOUT_MS)
-  let empty = true
-  try {
-    const stream = await ai.models.generateContentStream({
-      model: config.model,
-      contents: [{
-        role: 'user',
-        parts: [
-          ...(document ? [{ inlineData: { mimeType: 'application/pdf', data: document.pdfBase64 } }] : []),
-          { text: `${system}\n\n${userText}` },
-        ],
-      }],
-      config: {
-        maxOutputTokens: MAX_CHAT_TOKENS,
-        temperature: 0,
-        abortSignal: controller.signal,
-        // Gemini 3.x thinks before it answers; for a chat reply the student
-        // wants words on screen fast, so cap thinking at minimal.
-        ...(config.model.startsWith('gemini-2.5') ? { thinkingConfig: { thinkingLevel: ThinkingLevel.MINIMAL } } : {}),
-        responseMimeType: 'text/plain',
-      },
-    })
-    for await (const chunk of stream) {
-      const text = chunk.text ?? ''
-      if (text) { empty = false; yield text }
+  const models = [...new Set([config.model, ...(config.fallbackModels ?? [])])]
+  const attempts: string[] = []
+  let lastStatus: number | undefined
+
+  for (const [index, model] of models.entries()) {
+    const controller = new AbortController()
+    const timer = setTimeout(() => controller.abort(), GEMINI_CHAT_PROVIDER_TIMEOUT_MS)
+    let emittedText = false
+    let emptyReason = 'the model returned no text'
+    let finishReason: string | undefined
+
+    try {
+      const stream = await ai.models.generateContentStream({
+        model,
+        contents: [{
+          role: 'user',
+          parts: [
+            ...(document ? [{ inlineData: { mimeType: 'application/pdf', data: document.pdfBase64 } }] : []),
+            { text: `${system}\n\n${userText}` },
+          ],
+        }],
+        config: {
+          maxOutputTokens: MAX_GEMINI_CHAT_TOKENS,
+          temperature: 0,
+          abortSignal: controller.signal,
+          ...(model.startsWith('gemini-2.5') ? { thinkingConfig: { thinkingLevel: ThinkingLevel.MINIMAL } } : {}),
+          ...(model.startsWith('gemini-4') ? { thinkingConfig: { thinkingLevel: ThinkingLevel.MEDIUM } } : {}),
+          responseMimeType: 'text/plain',
+        },
+      })
+      for await (const chunk of stream) {
+        if (chunk.promptFeedback?.blockReason) emptyReason = `the prompt was blocked (${chunk.promptFeedback.blockReason})`
+        const chunkFinishReason = chunk.candidates?.[0]?.finishReason
+        if (chunkFinishReason) {
+          finishReason = chunkFinishReason
+          if (chunkFinishReason !== 'STOP') emptyReason = `the model stopped without text (${chunkFinishReason})`
+        }
+        const text = chunk.text ?? ''
+        if (text) {
+          emittedText = true
+          yield { type: 'text', text }
+        }
+      }
+      if (!emittedText) attempts.push(`${model}: ${emptyReason}`)
+      else {
+        if (finishReason !== 'STOP') {
+          console.warn(`[learn/chat] Gemini model ${model} stream ended without STOP (finish reason: ${finishReason ?? 'missing'}).`)
+        }
+        yield { type: 'completion', complete: finishReason === 'STOP' }
+        return
+      }
+    } catch (error) {
+      const detail = error instanceof Error ? error.message : String(error)
+      if (emittedText) console.warn(`[learn/chat] Gemini model ${model} stream was interrupted after partial output: ${detail}`)
+      const statusMatch = /(?:status|code)\s*[:=]?\s*(\d{3})/i.exec(detail)
+      const status = error instanceof AiProviderTransportError ? error.status : statusMatch ? Number(statusMatch[1]) : undefined
+      lastStatus = status ?? lastStatus
+      const lower = detail.toLowerCase()
+      const code = error instanceof AiProviderTransportError
+        ? error.code
+        : status === 401 || status === 403 || lower.includes('api key not valid') || lower.includes('invalid api key')
+        ? 'AI_BAD_KEY'
+        : status === 429 || status === 503 ? 'AI_OVERLOADED' : 'AI_FAILED'
+      const transportError = error instanceof AiProviderTransportError
+        ? error
+        : new AiProviderTransportError('Gemini', detail, status, code)
+      if (emittedText || code === 'AI_BAD_KEY') throw transportError
+      attempts.push(`${model}: ${detail}`)
+    } finally {
+      clearTimeout(timer)
     }
-  } catch (error) {
-    if (error instanceof AiProviderTransportError) throw error
-    const detail = error instanceof Error ? error.message : String(error)
-    const statusMatch = /(?:status|code)\s*[:=]?\s*(\d{3})/i.exec(detail)
-    const status = statusMatch ? Number(statusMatch[1]) : undefined
-    const lower = detail.toLowerCase()
-    const code = status === 401 || status === 403 || lower.includes('api key not valid') || lower.includes('invalid api key')
-      ? 'AI_BAD_KEY'
-      : status === 429 || status === 503 ? 'AI_OVERLOADED' : 'AI_FAILED'
-    throw new AiProviderTransportError('Gemini', detail, status, code)
-  } finally {
-    clearTimeout(timer)
+
+    if (index < models.length - 1) {
+      console.warn(`[learn/chat] Gemini model ${model} returned no usable text; trying its configured fallback.`)
+    }
   }
-  if (empty) throw new AiProviderTransportError('Gemini', 'the model returned no text')
+
+  throw new AiProviderTransportError(
+    'Gemini',
+    `all ${models.length} Gemini chat models failed (${attempts.join(' | ')})`,
+    lastStatus,
+  )
 }
 
 function makeProvider(input: ProviderInput): AiProvider {

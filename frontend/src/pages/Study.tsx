@@ -16,7 +16,6 @@ import {
   Search,
   Share2,
   Send,
-  Sparkles,
   Trash2,
   Upload,
   X,
@@ -109,7 +108,7 @@ function RepositoryBrowser({ onMaterial }: { onMaterial: (paper: RepositoryPaper
   const [departments, setDepartments] = useState<Department[]>([]);
   const [repositoryPapers, setRepositoryPapers] = useState<Awaited<ReturnType<typeof getRepositoryPapers>>["papers"]>([]);
   const [pages, setPages] = useState({ page: 1, pages: 1, total: 0 });
-  const [loading, setLoading] = useState(false);
+  const [loading, setLoading] = useState(true);
   useEffect(() => { sessionStorage.removeItem("recappedu_global_search"); }, []);
   useEffect(() => { getUniversities().then((result) => setUniversities(result.universities)).catch(() => setUniversities([])); }, []);
   useEffect(() => { setFaculties([]); setDepartments([]); setFacultyId(""); setDepartmentId(""); if (universityId) getFaculties(universityId).then((result) => setFaculties(result.faculties)).catch(() => setFaculties([])); }, [universityId]);
@@ -179,7 +178,62 @@ function MyPapers({ refreshKey }: { refreshKey: number }) {
   async function save(paperId: string) { setBusy(paperId); setError(""); try { const result = await updateMyPaper(paperId, { ...form, year: Number(form.year) }); setPapers((current) => current.map((paper) => paper.id === paperId ? result.paper : paper)); setEditing(null); setMessage("Study file details saved."); } catch (reason) { setError(errorMessage(reason, "Could not save file details.")); } finally { setBusy(""); } }
   async function remove(paperId: string) { if (!window.confirm("Delete this private PDF?")) return; setBusy(paperId); setError(""); try { await deleteMyPaper(paperId); setPapers((current) => current.filter((paper) => paper.id !== paperId)); setMessage("PDF deleted."); } catch (reason) { setError(errorMessage(reason, "Could not delete PDF.")); } finally { setBusy(""); } }
   async function submit(paperId: string) { setConfirmSubmit(null); setBusy(paperId); setError(""); try { const result = await submitPaper(paperId); setPapers((current) => current.map((paper) => paper.id === paperId ? result.paper : paper)); setMessage("PDF submitted for review."); } catch (reason) { setError(errorMessage(reason, "Could not submit PDF.")); } finally { setBusy(""); } }
-  return <section className="grid max-w-860 gap-14 rounded-13 border border-[#e5dcf4] bg-[#faf8fe] p-20">{confirmSubmit && <SubmitConfirmDialog onCancel={() => setConfirmSubmit(null)} onConfirm={() => { if (confirmSubmit) void submit(confirmSubmit); }} />}<div className="flex items-center justify-between gap-18 max-760:items-stretch max-760:flex-col [&_h2]:mb-6 [&_h2]:mt-2 [&_h2]:text-19 [&_h2]:font-bold [&_h2]:text-ink"><div><p className="eyebrow mb-17 flex items-center gap-8 text-10 font-bold uppercase tracking-[.13em] text-brand">Private library</p><h2>Your uploads</h2><p>Track private PDFs, resubmit rejected files, or update details before review.</p></div><span className="admin-status max-760:w-fit">{papers.length} PDFs</span></div>{loading ? <div className="repository-empty">Loading your uploads...</div> : papers.length === 0 ? <div className="repository-empty"><FileText size={20} /><strong>No uploads yet</strong><span>Your private PDFs will appear here after upload.</span></div> : <div className="grid gap-10">{papers.map((paper) => <article className="grid grid-cols-[minmax(0,1fr)_auto_auto] items-center gap-14 rounded-12 border border-line bg-white p-15 max-760:grid-cols-1 max-760:items-stretch" key={paper.id}><div className="grid min-w-0 gap-4 [&>strong]:truncate [&>strong]:text-13 [&>strong]:text-ink [&>span]:text-10 [&>span]:text-muted [&>small]:text-10 [&>small]:leading-[1.45] [&>small]:text-muted"><strong>{paper.course.code} · {paper.course.title}</strong><span>{paper.level} · {academicPeriod(paper)} · {paper.semester === "FIRST" ? "First" : "Second"} semester</span><small>{paper.description}</small></div><span className={`badge ${paper.status === "APPROVED" ? "active" : paper.status === "REJECTED" ? "text-danger bg-red-100" : "empty"}`}>{paper.status}</span><div className="flex flex-wrap justify-end gap-6 max-760:justify-start"><button className="inline-flex min-h-36 items-center justify-center gap-6 rounded-9 border border-line bg-white px-12 text-12 font-semibold text-muted transition-colors duration-200 hover:border-outline hover:text-brand disabled:cursor-default disabled:opacity-50" onClick={() => go(`generate/${paper.course.id}`)}><Sparkles size={14} /> Create practice set</button>{(paper.status === "DRAFT" || paper.status === "REJECTED") && <><button className="inline-flex min-h-36 items-center justify-center gap-6 rounded-9 border border-line bg-white px-12 text-12 font-semibold text-muted transition-colors duration-200 hover:border-outline hover:text-brand disabled:cursor-default disabled:opacity-50" disabled={busy === paper.id} onClick={() => startEdit(paper)}><Pencil size={14} /> Edit</button><button className="inline-flex min-h-36 items-center justify-center gap-6 rounded-9 border border-line bg-white px-12 text-12 font-semibold text-muted transition-colors duration-200 hover:border-outline hover:text-brand disabled:cursor-default disabled:opacity-50" disabled={busy === paper.id} onClick={() => void remove(paper.id)}><Trash2 size={14} /> Delete</button><button className="primary-button inline-flex min-h-40 max-w-full items-center justify-center gap-7 whitespace-normal rounded-9 bg-[#2563eb] px-14 text-12 font-bold leading-[1.25] text-white shadow-[0_7px_18px_rgba(37,99,235,.14)] transition-[transform,background,box-shadow] duration-200 hover:-translate-y-2 hover:bg-[#1d4ed8] hover:shadow-[0_10px_22px_rgba(37,99,235,.19)] disabled:translate-y-0 disabled:cursor-not-allowed disabled:opacity-45 disabled:shadow-none" disabled={busy === paper.id} onClick={() => setConfirmSubmit(paper.id)}><Send size={14} /> Submit</button></>}</div>{editing === paper.id && <div className="col-span-full grid gap-9 border-t border-line pt-12 [&>textarea]:min-h-60 [&>textarea]:resize-y"><textarea value={form.description} onChange={(event) => setForm({ ...form, description: event.target.value })} /><div className="grid grid-cols-4 gap-8 max-760:grid-cols-1 [&>input]:min-h-38 [&>input]:rounded-8 [&>input]:border [&>input]:border-line [&>input]:bg-white [&>input]:px-10 [&>input]:py-9 [&>input]:text-11 [&>select]:min-h-38 [&>select]:rounded-8 [&>select]:border [&>select]:border-line [&>select]:bg-white [&>select]:px-10 [&>select]:py-9 [&>select]:text-11"><input value={form.level} onChange={(event) => setForm({ ...form, level: event.target.value })} placeholder="Level" /><input value={form.session} onChange={(event) => setForm({ ...form, session: event.target.value })} placeholder="Session" /><input type="number" value={form.year} onChange={(event) => setForm({ ...form, year: event.target.value })} placeholder="Year" /><select value={form.semester} onChange={(event) => setForm({ ...form, semester: event.target.value as "FIRST" | "SECOND" })}><option value="FIRST">First semester</option><option value="SECOND">Second semester</option></select></div><button className="primary-button inline-flex min-h-40 max-w-full items-center justify-center gap-7 whitespace-normal rounded-9 bg-[#2563eb] px-14 text-12 font-bold leading-[1.25] text-white shadow-[0_7px_18px_rgba(37,99,235,.14)] transition-[transform,background,box-shadow] duration-200 hover:-translate-y-2 hover:bg-[#1d4ed8] hover:shadow-[0_10px_22px_rgba(37,99,235,.19)] disabled:translate-y-0 disabled:cursor-not-allowed disabled:opacity-45 disabled:shadow-none" disabled={busy === paper.id} onClick={() => void save(paper.id)}><Check size={14} /> Save changes</button><button className="inline-flex min-h-36 items-center justify-center gap-6 rounded-9 border border-line bg-white px-12 text-12 font-semibold text-muted transition-colors duration-200 hover:border-outline hover:text-brand disabled:cursor-default disabled:opacity-50" onClick={() => setEditing(null)}>Cancel</button></div>}</article>)}</div>}{message && <small className="text-success-deep">{message}</small>}{error && <small className="text-danger">{error}</small>}</section>;
+
+  return (
+    <section className="repository-my-papers grid max-w-860 gap-14 rounded-13 border border-[#e5dcf4] bg-[#faf8fe] p-20">
+      {confirmSubmit && <SubmitConfirmDialog onCancel={() => setConfirmSubmit(null)} onConfirm={() => { if (confirmSubmit) void submit(confirmSubmit); }} />}
+      <div className="flex items-center justify-between gap-18 max-760:items-stretch max-760:flex-col [&_h2]:mb-6 [&_h2]:mt-2 [&_h2]:text-19 [&_h2]:font-bold [&_h2]:text-ink">
+        <div>
+          <p className="eyebrow mb-17 flex items-center gap-8 text-10 font-bold uppercase tracking-[.13em] text-brand">Private library</p>
+          <h2>Your uploads</h2>
+          <p>Track private PDFs, resubmit rejected files, or update details before review.</p>
+        </div>
+        <span className="admin-status max-760:w-fit">{loading ? "Loading…" : `${papers.length} PDFs`}</span>
+      </div>
+      {loading ? (
+        <div className="app-loading-stack" aria-busy="true">
+          <span className="sr-only" role="status">Loading your uploads</span>
+          {[0, 1, 2].map((item) => <span className="app-loading-skeleton h-64 w-full rounded-12" key={item} />)}
+        </div>
+      ) : papers.length === 0 ? (
+        <div className="repository-empty"><FileText size={20} /><strong>No uploads yet</strong><span>Your private PDFs will appear here after upload.</span></div>
+      ) : (
+        <div className="grid gap-10">
+          {papers.map((paper) => (
+            <article className="grid grid-cols-[minmax(0,1fr)_auto_auto] items-center gap-14 rounded-12 border border-line bg-white p-15 max-760:grid-cols-1 max-760:items-stretch" key={paper.id}>
+              <div className="grid min-w-0 gap-4 [&>strong]:truncate [&>strong]:text-13 [&>strong]:text-ink [&>span]:text-10 [&>span]:text-muted [&>small]:text-10 [&>small]:leading-[1.45] [&>small]:text-muted">
+                <strong>{paper.course.code} · {paper.course.title}</strong>
+                <span>{paper.level} · {academicPeriod(paper)} · {paper.semester === "FIRST" ? "First" : "Second"} semester</span>
+                <small>{paper.description}</small>
+              </div>
+              <span className={`badge ${paper.status === "APPROVED" ? "active" : paper.status === "REJECTED" ? "text-danger bg-red-100" : "empty"}`}>{paper.status}</span>
+              <div className="flex flex-wrap justify-end gap-6 max-760:justify-start">
+                <button className="inline-flex min-h-36 items-center justify-center gap-6 rounded-9 border border-line bg-white px-12 text-12 font-semibold text-muted transition-colors duration-200 hover:border-outline hover:text-brand disabled:cursor-default disabled:opacity-50" onClick={() => go(`generate/${paper.course.id}`)}><FileText size={14} /> Create practice set</button>
+                {(paper.status === "DRAFT" || paper.status === "REJECTED") && <>
+                  <button className="inline-flex min-h-36 items-center justify-center gap-6 rounded-9 border border-line bg-white px-12 text-12 font-semibold text-muted transition-colors duration-200 hover:border-outline hover:text-brand disabled:cursor-default disabled:opacity-50" disabled={busy === paper.id} onClick={() => startEdit(paper)}><Pencil size={14} /> Edit</button>
+                  <button className="inline-flex min-h-36 items-center justify-center gap-6 rounded-9 border border-line bg-white px-12 text-12 font-semibold text-muted transition-colors duration-200 hover:border-outline hover:text-brand disabled:cursor-default disabled:opacity-50" disabled={busy === paper.id} onClick={() => void remove(paper.id)}><Trash2 size={14} /> Delete</button>
+                  <button className="primary-button inline-flex min-h-40 max-w-full items-center justify-center gap-7 whitespace-normal rounded-9 bg-[#2563eb] px-14 text-12 font-bold leading-[1.25] text-white shadow-[0_7px_18px_rgba(37,99,235,.14)] transition-[transform,background,box-shadow] duration-200 hover:-translate-y-2 hover:bg-[#1d4ed8] hover:shadow-[0_10px_22px_rgba(37,99,235,.19)] disabled:translate-y-0 disabled:cursor-not-allowed disabled:opacity-45 disabled:shadow-none" disabled={busy === paper.id} onClick={() => setConfirmSubmit(paper.id)}><Send size={14} /> Submit</button>
+                </>}
+              </div>
+              {editing === paper.id && <div className="col-span-full grid gap-9 border-t border-line pt-12 [&>textarea]:min-h-60 [&>textarea]:resize-y">
+                <textarea value={form.description} onChange={(event) => setForm({ ...form, description: event.target.value })} />
+                <div className="grid grid-cols-4 gap-8 max-760:grid-cols-1 [&>input]:min-h-38 [&>input]:rounded-8 [&>input]:border [&>input]:border-line [&>input]:bg-white [&>input]:px-10 [&>input]:py-9 [&>input]:text-11 [&>select]:min-h-38 [&>select]:rounded-8 [&>select]:border [&>select]:border-line [&>select]:bg-white [&>select]:px-10 [&>select]:py-9 [&>select]:text-11">
+                  <input value={form.level} onChange={(event) => setForm({ ...form, level: event.target.value })} placeholder="Level" />
+                  <input value={form.session} onChange={(event) => setForm({ ...form, session: event.target.value })} placeholder="Session" />
+                  <input type="number" value={form.year} onChange={(event) => setForm({ ...form, year: event.target.value })} placeholder="Year" />
+                  <select value={form.semester} onChange={(event) => setForm({ ...form, semester: event.target.value as "FIRST" | "SECOND" })}><option value="FIRST">First semester</option><option value="SECOND">Second semester</option></select>
+                </div>
+                <button className="primary-button inline-flex min-h-40 max-w-full items-center justify-center gap-7 whitespace-normal rounded-9 bg-[#2563eb] px-14 text-12 font-bold leading-[1.25] text-white shadow-[0_7px_18px_rgba(37,99,235,.14)] transition-[transform,background,box-shadow] duration-200 hover:-translate-y-2 hover:bg-[#1d4ed8] hover:shadow-[0_10px_22px_rgba(37,99,235,.19)] disabled:translate-y-0 disabled:cursor-not-allowed disabled:opacity-45 disabled:shadow-none" disabled={busy === paper.id} onClick={() => void save(paper.id)}><Check size={14} /> Save changes</button>
+                <button className="inline-flex min-h-36 items-center justify-center gap-6 rounded-9 border border-line bg-white px-12 text-12 font-semibold text-muted transition-colors duration-200 hover:border-outline hover:text-brand disabled:cursor-default disabled:opacity-50" onClick={() => setEditing(null)}>Cancel</button>
+              </div>}
+            </article>
+          ))}
+        </div>
+      )}
+      {message && <small className="text-success-deep">{message}</small>}
+      {error && <small className="text-danger">{error}</small>}
+    </section>
+  );
 }
 
 function academicPeriod(paper: { session: string; year: number | string }) {
@@ -194,7 +248,7 @@ export function MaterialDetails({ paper }: { paper: RepositoryPaper }) {
     try { const result = await getPaperDownloadUrl(paper.id); window.open(result.url, "_blank", "noopener,noreferrer"); }
     catch (reason) { setError(errorMessage(reason, "Could not download this material.")); }
   }
-  return <PageFrame eyebrow="Repository material" title={`${paper.course.code} · ${paper.course.title}`} subtitle="Material details and download"><div className="grid max-w-560 gap-18 rounded-13 border border-line bg-white p-20 [&_dl]:m-0 [&_dl]:grid [&_dl]:gap-14 [&_dl>div]:grid [&_dl>div]:gap-4 [&_dl>div]:border-b [&_dl>div]:border-panel-line [&_dl>div]:pb-12 [&_dt]:text-10 [&_dt]:font-bold [&_dt]:uppercase [&_dt]:text-slate-icon [&_dd]:m-0 [&_dd]:text-13 [&_dd]:leading-[1.5] [&_dd]:text-ink"><div className="grid size-52 place-items-center rounded-12 bg-pale text-brand"><FileText size={26} /></div><dl><div><dt>Level</dt><dd>{paper.level}</dd></div><div><dt>Academic session</dt><dd>{academicPeriod(paper)}</dd></div><div><dt>Semester</dt><dd>{paper.semester === "FIRST" ? "First" : "Second"} semester</dd></div><div><dt>Description</dt><dd>{paper.description}</dd></div></dl><div className="flex flex-wrap gap-9"><button className="primary-button inline-flex min-h-40 max-w-full items-center justify-center gap-7 whitespace-normal rounded-9 bg-[#2563eb] px-14 text-12 font-bold leading-[1.25] text-white shadow-[0_7px_18px_rgba(37,99,235,.14)] transition-[transform,background,box-shadow] duration-200 hover:-translate-y-2 hover:bg-[#1d4ed8] hover:shadow-[0_10px_22px_rgba(37,99,235,.19)] disabled:translate-y-0 disabled:cursor-not-allowed disabled:opacity-45 disabled:shadow-none" onClick={() => void download()}><FileText size={15} /> Download material</button><button className="inline-flex min-h-36 items-center justify-center gap-6 rounded-9 border border-line bg-white px-12 text-12 font-semibold text-muted transition-colors duration-200 hover:border-outline hover:text-brand disabled:cursor-default disabled:opacity-50" onClick={() => go(`generate/${paper.course.id}`)}><Sparkles size={15} /> Create practice set</button></div>{error && <small className="text-danger">{error}</small>}</div></PageFrame>;
+  return <PageFrame eyebrow="Repository material" title={`${paper.course.code} · ${paper.course.title}`} subtitle="Material details and download"><div className="grid max-w-560 gap-18 rounded-13 border border-line bg-white p-20 [&_dl]:m-0 [&_dl]:grid [&_dl]:gap-14 [&_dl>div]:grid [&_dl>div]:gap-4 [&_dl>div]:border-b [&_dl>div]:border-panel-line [&_dl>div]:pb-12 [&_dt]:text-10 [&_dt]:font-bold [&_dt]:uppercase [&_dt]:text-slate-icon [&_dd]:m-0 [&_dd]:text-13 [&_dd]:leading-[1.5] [&_dd]:text-ink"><div className="grid size-52 place-items-center rounded-12 bg-pale text-brand"><FileText size={26} /></div><dl><div><dt>Level</dt><dd>{paper.level}</dd></div><div><dt>Academic session</dt><dd>{academicPeriod(paper)}</dd></div><div><dt>Semester</dt><dd>{paper.semester === "FIRST" ? "First" : "Second"} semester</dd></div><div><dt>Description</dt><dd>{paper.description}</dd></div></dl><div className="flex flex-wrap gap-9"><button className="primary-button inline-flex min-h-40 max-w-full items-center justify-center gap-7 whitespace-normal rounded-9 bg-[#2563eb] px-14 text-12 font-bold leading-[1.25] text-white shadow-[0_7px_18px_rgba(37,99,235,.14)] transition-[transform,background,box-shadow] duration-200 hover:-translate-y-2 hover:bg-[#1d4ed8] hover:shadow-[0_10px_22px_rgba(37,99,235,.19)] disabled:translate-y-0 disabled:cursor-not-allowed disabled:opacity-45 disabled:shadow-none" onClick={() => void download()}><FileText size={15} /> Download material</button><button className="inline-flex min-h-36 items-center justify-center gap-6 rounded-9 border border-line bg-white px-12 text-12 font-semibold text-muted transition-colors duration-200 hover:border-outline hover:text-brand disabled:cursor-default disabled:opacity-50" onClick={() => go(`generate/${paper.course.id}`)}><FileText size={15} /> Create practice set</button></div>{error && <small className="text-danger">{error}</small>}</div></PageFrame>;
 }
 
 function RepositoryUpload({ onUploaded }: { onUploaded: () => void }) {
@@ -518,7 +572,7 @@ export function Generate({
         </div>
       </div>
       <button className="primary-button inline-flex min-h-40 max-w-full items-center justify-center gap-7 whitespace-normal rounded-9 bg-[#2563eb] px-14 text-12 font-bold leading-[1.25] text-white shadow-[0_7px_18px_rgba(37,99,235,.14)] transition-[transform,background,box-shadow] duration-200 hover:-translate-y-2 hover:bg-[#1d4ed8] hover:shadow-[0_10px_22px_rgba(37,99,235,.19)] disabled:translate-y-0 disabled:cursor-not-allowed disabled:opacity-45 disabled:shadow-none w-full" onClick={onGenerate}>
-        <Sparkles size={16} /> Create {mode}
+        <FileText size={16} /> Create {mode}
       </button>
     </PageFrame>
   );
@@ -547,7 +601,7 @@ function PlayerFrame({
           <X size={16} />
         </button>
         <span>{count}</span>
-        <Sparkles size={15} className="text-brand" />
+        <BookOpen size={15} className="text-brand" />
       </div>
       <div className="quiz-progress-track mb-26 h-5 max-w-800 overflow-hidden rounded-full bg-[#e7edf6]">
         <span

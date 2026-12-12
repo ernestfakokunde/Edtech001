@@ -48,6 +48,8 @@ export function ProfilePage({ profile: initialProfile = null }: { profile?: Auth
   const [proBusy, setProBusy] = useState(false);
   const [selectedPlan, setSelectedPlan] = useState<"BASIC" | "STUDENT_PLUS" | "PREMIUM">("BASIC");
   const [tab, setTab] = useState<ProfileTab>("personal");
+  const [profileLoading, setProfileLoading] = useState(!initialProfile);
+  const [schoolLoading, setSchoolLoading] = useState(true);
 
   useEffect(() => {
     getCurrentProfile().then((result) => setProfile({
@@ -57,12 +59,12 @@ export function ProfilePage({ profile: initialProfile = null }: { profile?: Auth
       tier: result.profile.tier ?? "FREE",
       subscriptionPlan: result.profile.subscriptionPlan ?? "FREE",
       premiumUntil: result.profile.premiumUntil ?? null,
-    })).catch(() => setError("Could not load your profile."));
+    })).catch(() => setError("Could not load your profile.")).finally(() => setProfileLoading(false));
     getMyCourses().then((result) => {
       setSchool(result.school);
       setSchoolForm(result.school ? { universityName: result.school.universityName, facultyName: result.school.facultyName } : { universityName: "", facultyName: "" });
       setCourses(result.courses);
-    }).catch(() => setError("Could not load your school details."));
+    }).catch(() => setError("Could not load your school details.")).finally(() => setSchoolLoading(false));
     const match = `${window.location.search}&${window.location.hash}`.match(/[?&]reference=([^&]+)/);
     if (match) {
       getPaymentStatus(decodeURIComponent(match[1])).then((result) => {
@@ -132,17 +134,22 @@ export function ProfilePage({ profile: initialProfile = null }: { profile?: Auth
   return (
     <PageFrame eyebrow="Account" title="Your profile" subtitle="Keep your account, study context, and plan in one place." back="dashboard">
       <div className="profile-page w-full max-w-[1020px]">
-        <section className="profile-identity">
-          <div className="profile-monogram">{initialsOf(profile)}</div>
-          <div className="min-w-0 flex-1">
-            <div className="flex flex-wrap items-center gap-9">
-              <h2 className="truncate">{name}</h2>
-              <span className={`profile-tier-chip ${activePlan ? "pro" : ""}`}>{planLabel(profile.subscriptionPlan, profile.tier, profile.premiumUntil)}</span>
+        <section className="profile-identity" aria-busy={profileLoading}>
+          {profileLoading ? <>
+            <span className="app-loading-skeleton shrink-0" style={{ width: 52, height: 52, borderRadius: 18 }} />
+            <div className="app-loading-stack min-w-0 flex-1" role="status" aria-label="Loading your profile"><span className="app-loading-skeleton h-18 w-2/5" /><span className="app-loading-skeleton h-11 w-3/5" /><span className="app-loading-skeleton h-9 w-1/3" /></div>
+          </> : <>
+            <div className="profile-monogram">{initialsOf(profile)}</div>
+            <div className="min-w-0 flex-1">
+              <div className="flex flex-wrap items-center gap-9">
+                <h2 className="truncate">{name}</h2>
+                <span className={`profile-tier-chip ${activePlan ? "pro" : ""}`}>{planLabel(profile.subscriptionPlan, profile.tier, profile.premiumUntil)}</span>
+              </div>
+              <p>{profile.email}</p>
+              <small>{profile.username ? `@${profile.username}` : "Add a username to make your profile easier to find."}</small>
             </div>
-            <p>{profile.email}</p>
-            <small>{profile.username ? `@${profile.username}` : "Add a username to make your profile easier to find."}</small>
-          </div>
-          <button className={`${buttonClass} max-560:w-full`} onClick={() => setTab("personal")}><UserRound size={15} /> Edit profile</button>
+          </>}
+          <button className={`${buttonClass} max-560:w-full`} disabled={profileLoading} onClick={() => setTab("personal")}><UserRound size={15} /> Edit profile</button>
         </section>
 
         <nav className="profile-tabs" aria-label="Profile sections">
@@ -162,11 +169,11 @@ export function ProfilePage({ profile: initialProfile = null }: { profile?: Auth
           <div className="profile-content-grid">
             <SectionCard icon={<UserRound size={18} />} eyebrow="Personal" title="Personal information" description="The details used across your RecappEdu account.">
               <div className="profile-form-grid">
-                <label><span>Display name</span><input className={inputClass} value={profile.displayName} onChange={(event) => setProfile({ ...profile, displayName: event.target.value })} placeholder="How should we call you?" /></label>
-                <label><span>Username</span><input className={inputClass} value={profile.username} onChange={(event) => setProfile({ ...profile, username: event.target.value })} placeholder="e.g. ernest_ade" /><small>3–24 lowercase letters, numbers, or underscores.</small></label>
-                <label className="wide"><span>Email</span><input className={inputClass} value={profile.email} disabled /></label>
+                <label><span>Display name</span>{profileLoading ? <span className="app-loading-skeleton h-44 w-full rounded-10" role="status" aria-label="Loading profile details" /> : <input className={inputClass} value={profile.displayName} onChange={(event) => setProfile({ ...profile, displayName: event.target.value })} placeholder="How should we call you?" />}</label>
+                <label><span>Username</span>{profileLoading ? <span className="app-loading-skeleton h-44 w-full rounded-10" aria-hidden="true" /> : <><input className={inputClass} value={profile.username} onChange={(event) => setProfile({ ...profile, username: event.target.value })} placeholder="e.g. ernest_ade" /><small>3–24 lowercase letters, numbers, or underscores.</small></>}</label>
+                <label className="wide"><span>Email</span>{profileLoading ? <span className="app-loading-skeleton h-44 w-full rounded-10" aria-hidden="true" /> : <input className={inputClass} value={profile.email} disabled />}</label>
               </div>
-              <div className="profile-card-actions"><button className={buttonClass} onClick={() => void saveProfile()}><Save size={15} /> Save changes</button></div>
+              <div className="profile-card-actions"><button className={buttonClass} disabled={profileLoading} onClick={() => void saveProfile()}><Save size={15} /> Save changes</button></div>
             </SectionCard>
             <SectionCard icon={<GraduationCap size={18} />} eyebrow="Study context" title="Your learning setup" description={school ? `${school.universityName}${school.facultyName ? ` · ${school.facultyName}` : ""}` : "Add your school and courses to personalise your study space."}>
               <button className="profile-link-row" onClick={() => setTab("school")}><span>{school ? "Manage school and courses" : "Add school details"}</span><ChevronRight size={16} /></button>
@@ -177,23 +184,25 @@ export function ProfilePage({ profile: initialProfile = null }: { profile?: Auth
 
         {tab === "school" && (
           <div className="profile-content-grid">
-            <SectionCard icon={<GraduationCap size={18} />} eyebrow="Optional" title="School details" description="Used to organise your course repository and study materials.">
+            <SectionCard icon={<GraduationCap size={18} />} eyebrow="Optional" title="School details" description={schoolLoading ? "Loading your school details…" : "Used to organise your course repository and study materials."}>
               <div className="profile-form-grid">
-                <label><span>University</span><input className={inputClass} value={schoolForm.universityName} onChange={(event) => setSchoolForm({ ...schoolForm, universityName: event.target.value })} placeholder="e.g. University of Lagos" /></label>
-                <label><span>Faculty</span><input className={inputClass} value={schoolForm.facultyName} onChange={(event) => setSchoolForm({ ...schoolForm, facultyName: event.target.value })} placeholder="e.g. Faculty of Science" /></label>
+                <label><span>University</span>{schoolLoading ? <span className="app-loading-skeleton h-44 w-full rounded-10" role="status" aria-label="Loading school details" /> : <input className={inputClass} value={schoolForm.universityName} onChange={(event) => setSchoolForm({ ...schoolForm, universityName: event.target.value })} placeholder="e.g. University of Lagos" />}</label>
+                <label><span>Faculty</span>{schoolLoading ? <span className="app-loading-skeleton h-44 w-full rounded-10" aria-hidden="true" /> : <input className={inputClass} value={schoolForm.facultyName} onChange={(event) => setSchoolForm({ ...schoolForm, facultyName: event.target.value })} placeholder="e.g. Faculty of Science" />}</label>
               </div>
-              <div className="profile-card-actions"><button className={buttonClass} onClick={() => void saveSchool()}><Save size={15} /> {school ? "Update details" : "Save details"}</button></div>
+              <div className="profile-card-actions"><button className={buttonClass} disabled={schoolLoading} onClick={() => void saveSchool()}><Save size={15} /> {school ? "Update details" : "Save details"}</button></div>
             </SectionCard>
-            <SectionCard icon={<BookOpen size={18} />} eyebrow={`${courses.length} of ${MAX_SAVED_COURSES}`} title="Saved courses" description="Quick access to the courses you study most.">
-              <div className="profile-add-course"><input className={inputClass} value={courseForm.code} onChange={(event) => setCourseForm({ ...courseForm, code: event.target.value })} placeholder="Course code" /><input className={inputClass} value={courseForm.title} onChange={(event) => setCourseForm({ ...courseForm, title: event.target.value })} placeholder="Course title" /><button className={buttonClass} onClick={() => void addCourse()} disabled={courses.length >= MAX_SAVED_COURSES}><Plus size={15} /> Add</button></div>
-              {courses.length > 0 ? <ul className="profile-course-list">{courses.map((course) => <li key={course.id}><span><strong>{course.code}</strong><small>{course.title}</small></span><button aria-label={`Remove ${course.code}`} onClick={() => void removeCourse(course.id)}><Trash2 size={15} /></button></li>)}</ul> : <p className="profile-empty">No saved courses yet.</p>}
+            <SectionCard icon={<BookOpen size={18} />} eyebrow={schoolLoading ? "Loading courses…" : `${courses.length} of ${MAX_SAVED_COURSES}`} title="Saved courses" description="Quick access to the courses you study most.">
+              {schoolLoading ? <div className="app-loading-stack" aria-busy="true"><span className="sr-only" role="status">Loading your saved courses</span><span className="app-loading-skeleton h-44 w-full rounded-10" /><span className="app-loading-skeleton h-44 w-full rounded-10" /></div> : <>
+                <div className="profile-add-course"><input className={inputClass} value={courseForm.code} onChange={(event) => setCourseForm({ ...courseForm, code: event.target.value })} placeholder="Course code" /><input className={inputClass} value={courseForm.title} onChange={(event) => setCourseForm({ ...courseForm, title: event.target.value })} placeholder="Course title" /><button className={buttonClass} onClick={() => void addCourse()} disabled={courses.length >= MAX_SAVED_COURSES}><Plus size={15} /> Add</button></div>
+                {courses.length > 0 ? <ul className="profile-course-list">{courses.map((course) => <li key={course.id}><span><strong>{course.code}</strong><small>{course.title}</small></span><button aria-label={`Remove ${course.code}`} onClick={() => void removeCourse(course.id)}><Trash2 size={15} /></button></li>)}</ul> : <p className="profile-empty">No saved courses yet.</p>}
+              </>}
             </SectionCard>
           </div>
         )}
 
         {tab === "plans" && (
           <SectionCard icon={<Crown size={18} />} eyebrow="Monthly access" title="Plans & AI credits" description="One shared monthly allowance covers Learn with AI, quizzes, and flashcards.">
-            <div className="profile-plan-summary"><strong>{activePlan ? planLabel(profile.subscriptionPlan, profile.tier, profile.premiumUntil) : "Free plan"}</strong><span>{activePlan ? "Your paid access is active." : "You currently have 20 monthly AI credits."}</span></div>
+            <div className="profile-plan-summary" aria-busy={profileLoading}>{profileLoading ? <><span className="app-loading-skeleton h-12 w-1/3" role="status" aria-label="Loading your plan" /><span className="app-loading-skeleton h-10 w-3/4" aria-hidden="true" /></> : <><strong>{activePlan ? planLabel(profile.subscriptionPlan, profile.tier, profile.premiumUntil) : "Free plan"}</strong><span>{activePlan ? "Your paid access is active." : "You currently have 20 monthly AI credits."}</span></>}</div>
             <div className="profile-plan-list">
               <div><strong>Basic</strong><span>100 credits · ₦499 launch / ₦999 monthly</span></div>
               <div><strong>Student Plus</strong><span>300 credits · ₦999 launch / ₦1,999 monthly</span></div>

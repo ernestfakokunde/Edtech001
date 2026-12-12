@@ -8,7 +8,6 @@ import {
   Loader2,
   PenLine,
   Plus,
-  Sparkles,
   Upload,
   X,
 } from "lucide-react";
@@ -198,7 +197,7 @@ export function GenerateFlow({
           <option value="">No course · quick practice</option>
           {courseOptions.map((item) => <option value={item.id} key={item.id}>{item.code} · {item.title}</option>)}
         </select>
-        {courseLoading && <small>Loading saved courses… you can upload now.</small>}
+        {courseLoading && <small className="inline-flex items-center gap-7" role="status"><span className="size-12 animate-spin rounded-full border-2 border-brand/20 border-t-brand" />Loading saved courses… you can upload now.</small>}
         {!courseLoading && <small>Want to group this set? <button type="button" className="text-button" onClick={openAddForm}>Add a course</button></small>}
       </div>
       {addingCourse && (
@@ -300,7 +299,7 @@ export function GenerateFlow({
           disabled={!selectedFile || fileProblem !== null || quota.remaining === 0 || pdfBusy}
           onClick={() => void submit()}
         >
-          <Sparkles size={16} /> Create {mode === "flashcards" ? "flashcards" : mode === "theory" ? "theory practice" : "quiz"}
+          <FileText size={16} /> Create {mode === "flashcards" ? "flashcards" : mode === "theory" ? "theory practice" : "quiz"}
         </button>
         {mode === "quiz" && <button
           type="button"

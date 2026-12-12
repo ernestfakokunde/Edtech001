@@ -1,5 +1,5 @@
 import { useEffect, useState } from "react";
-import { ArrowDownToLine, ArrowLeft, ArrowRight, BookOpenCheck, CircleHelp, Sparkles } from "lucide-react";
+import { ArrowDownToLine, ArrowLeft, ArrowRight, BookOpenCheck, CircleHelp } from "lucide-react";
 import { PageFrame, go } from "../components/Layout";
 import { errorMessage, getSavedQuizzes, type GeneratedSet, type SavedQuiz } from "../lib/api";
 
@@ -30,7 +30,7 @@ export function ResultsHistory({ onPractice }: { onPractice: (set: GeneratedSet)
           <button className="secondary-button inline-flex min-h-40 max-w-full items-center justify-center gap-7 whitespace-normal rounded-9 border border-[#d6e3f5] bg-white px-14 text-12 font-bold leading-[1.25] text-[#4f46e5] transition-colors duration-200 hover:border-[#b7b7b3] hover:bg-slate-50 disabled:cursor-not-allowed disabled:opacity-50 no-print" onClick={() => setSelected(null)}><ArrowLeft size={15} /> My practice sets</button>
           <div className="flex flex-wrap gap-8">
             <button className="secondary-button inline-flex min-h-40 max-w-full items-center justify-center gap-7 whitespace-normal rounded-9 border border-[#d6e3f5] bg-white px-14 text-12 font-bold leading-[1.25] text-[#4f46e5] transition-colors duration-200 hover:border-[#b7b7b3] hover:bg-slate-50 disabled:cursor-not-allowed disabled:opacity-50" onClick={() => window.print()}><ArrowDownToLine size={15} /> Save as PDF</button>
-            <button className="primary-button inline-flex min-h-40 max-w-full items-center justify-center gap-7 whitespace-normal rounded-9 bg-[#2563eb] px-14 text-12 font-bold leading-[1.25] text-white shadow-[0_7px_18px_rgba(37,99,235,.14)] transition-[transform,background,box-shadow] duration-200 hover:-translate-y-2 hover:bg-[#1d4ed8] hover:shadow-[0_10px_22px_rgba(37,99,235,.19)] disabled:translate-y-0 disabled:cursor-not-allowed disabled:opacity-45 disabled:shadow-none no-print" onClick={() => onPractice(selected)}><Sparkles size={15} /> {selected.type === "THEORY" ? "Practise theory" : "Take quiz"}</button>
+            <button className="primary-button inline-flex min-h-40 max-w-full items-center justify-center gap-7 whitespace-normal rounded-9 bg-[#2563eb] px-14 text-12 font-bold leading-[1.25] text-white shadow-[0_7px_18px_rgba(37,99,235,.14)] transition-[transform,background,box-shadow] duration-200 hover:-translate-y-2 hover:bg-[#1d4ed8] hover:shadow-[0_10px_22px_rgba(37,99,235,.19)] disabled:translate-y-0 disabled:cursor-not-allowed disabled:opacity-45 disabled:shadow-none no-print" onClick={() => onPractice(selected)}><BookOpenCheck size={15} /> {selected.type === "THEORY" ? "Practise theory" : "Take quiz"}</button>
           </div>
         </div>
         <section className="rounded-18 border border-line bg-white px-28 py-24" id="quiz-print-document">
@@ -68,7 +68,7 @@ export function ResultsHistory({ onPractice }: { onPractice: (set: GeneratedSet)
           <BookOpenCheck size={25} />
           <strong>Your practice sets will be saved here</strong>
           <span>Create a quiz or theory set from your study material to keep the questions and answers in your library.</span>
-          <button className="primary-button inline-flex min-h-40 max-w-full items-center justify-center gap-7 whitespace-normal rounded-9 bg-[#2563eb] px-14 text-12 font-bold leading-[1.25] text-white shadow-[0_7px_18px_rgba(37,99,235,.14)] transition-[transform,background,box-shadow] duration-200 hover:-translate-y-2 hover:bg-[#1d4ed8] hover:shadow-[0_10px_22px_rgba(37,99,235,.19)] disabled:translate-y-0 disabled:cursor-not-allowed disabled:opacity-45 disabled:shadow-none" onClick={() => go("generate")}><Sparkles size={15} /> Create a practice set</button>
+          <button className="primary-button inline-flex min-h-40 max-w-full items-center justify-center gap-7 whitespace-normal rounded-9 bg-[#2563eb] px-14 text-12 font-bold leading-[1.25] text-white shadow-[0_7px_18px_rgba(37,99,235,.14)] transition-[transform,background,box-shadow] duration-200 hover:-translate-y-2 hover:bg-[#1d4ed8] hover:shadow-[0_10px_22px_rgba(37,99,235,.19)] disabled:translate-y-0 disabled:cursor-not-allowed disabled:opacity-45 disabled:shadow-none" onClick={() => go("generate")}><BookOpenCheck size={15} /> Create a practice set</button>
         </div>
       ) : (
         <div className="grid gap-10">

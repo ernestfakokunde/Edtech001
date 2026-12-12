@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState, type ReactNode } from "react";
-import { ArrowUpRight, BookOpen, Gift, History, LayoutDashboard, LogOut, Mail, Menu, MessageCircle, PanelLeftClose, PanelLeftOpen, ShieldCheck, Sparkles, Trophy, UserRound, X } from "lucide-react";
+import { ArrowUpRight, BookOpen, Gift, History, LayoutDashboard, LogOut, Mail, Menu, MessageCircle, PanelLeftClose, PanelLeftOpen, ShieldCheck, Trophy, UserRound, X } from "lucide-react";
 import { BrandLogo } from "./BrandLogo";
 import type { Route } from "../types";
 import { resendVerificationEmail, type AuthProfile } from "../lib/api";
@@ -217,7 +217,7 @@ const USER_NAV: UserNavItem[] = [
   { key: "hierarchy", hash: "hierarchy", label: "Course repository", icon: <BookOpen size={16} />, group: "Study" },
   { key: "learn", hash: "learn", label: "Learn with AI", icon: <MessageCircle size={16} />, group: "Study" },
   { key: "theory-ai", hash: "theory-ai", label: "Theory mode", icon: <BookOpen size={16} />, group: "Study" },
-  { key: "generate", hash: "generate", label: "Practice sets", icon: <Sparkles size={16} />, group: "Study" },
+  { key: "generate", hash: "generate", label: "Practice sets", icon: <BookOpen size={16} />, group: "Study" },
   { key: "history", hash: "history", label: "My quizzes", icon: <History size={16} />, group: "Study" },
   { key: "rewards", hash: "rewards", label: "Rewards", icon: <Gift size={16} />, group: "Account" },
   { key: "leaderboard", hash: "leaderboard", label: "Leaderboard", icon: <Trophy size={16} />, group: "Account" },

@@ -1,6 +1,6 @@
 import { useEffect, useState, type ReactNode } from "react";
 import { createPortal } from "react-dom";
-import { Activity, ArrowLeft, Ban, Check, ChevronDown, ChevronLeft, ChevronRight, CircleAlert, CircleCheck, Clock3, Coins, Copy, Cpu, FileText, Flag, LayoutDashboard, Menu, Plus, Power, RefreshCw, Search, ShieldCheck, Sparkles, Ticket, Trash2, UserRound, Users, X } from "lucide-react";
+import { Activity, ArrowLeft, Ban, Check, ChevronDown, ChevronLeft, ChevronRight, CircleAlert, CircleCheck, Clock3, Coins, Copy, Cpu, FileText, Flag, LayoutDashboard, Menu, Plus, Power, RefreshCw, Search, ShieldCheck, Ticket, Trash2, UserRound, Users, X } from "lucide-react";
 import { go, useDrawerScrollLock } from "../components/Layout";
 import { motion } from "motion/react";
 import type { Route } from "../types";
@@ -319,7 +319,7 @@ export function AdminPage({ section }: { section: string }) {
               <div className="mb-4 flex items-end justify-between gap-24 max-1020:items-start max-1020:flex-col">
                 <div>
                   <p className="mb-7 text-12 font-semibold text-brand">{todayLabel()}</p>
-                  <h2 className="m-0 flex flex-wrap items-center gap-9 text-[clamp(26px,3vw,32px)] font-bold tracking-[-.05em] text-ink">Good day, Admin <Sparkles size={20} className="shrink-0 text-brand" aria-hidden="true" /></h2>
+                  <h2 className="m-0 flex flex-wrap items-center gap-9 text-[clamp(26px,3vw,32px)] font-bold tracking-[-.05em] text-ink">Good day, Admin</h2>
                   <p className="mt-7 text-13 text-slate-icon">Here&apos;s what&apos;s happening across your learning community.</p>
                 </div>
                 <div className="flex shrink-0 flex-wrap items-center gap-10">
@@ -336,7 +336,7 @@ export function AdminPage({ section }: { section: string }) {
                 <Metric icon={<Clock3 size={16} />} value={summary?.pending ?? null} label="Submissions awaiting review" tone="amber" />
                 <Metric icon={<Check size={16} />} value={summary?.approved ?? null} label="Approved PDFs" tone="green" />
                 <Metric icon={<Ban size={16} />} value={summary?.rejected ?? null} label="Rejected PDFs" tone="red" />
-                <Metric icon={<Sparkles size={16} />} value={summary?.generatedSets ?? null} label="Study sets generated" tone="blue" />
+                <Metric icon={<FileText size={16} />} value={summary?.generatedSets ?? null} label="Study sets generated" tone="blue" />
               </div>
               <div>
                 <p className="eyebrow mb-17 flex items-center gap-8 text-10 font-bold uppercase tracking-[.13em] text-brand">Jump to</p>
