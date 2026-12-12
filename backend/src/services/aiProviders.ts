@@ -16,6 +16,8 @@ export type AiProvider = {
   label: string
   model: string
   complete(system: string, userText: string, document?: { pdfBase64: string }, format?: 'json' | 'text'): Promise<AiProviderCompletion>
+  /** Gemini-only completion with Google Search grounding for cited research. */
+  completeGrounded?(system: string, userText: string): Promise<AiProviderCompletion>
   /**
    * Streaming variant for the study tutor. Yields text chunks as the model
    * writes them so the UI can show an answer building up instead of a spinner
@@ -25,7 +27,13 @@ export type AiProvider = {
   completeStream?(system: string, userText: string, document?: { pdfBase64: string }): AsyncGenerator<string>
 }
 
-export type AiProviderCompletion = { text: string; model: string; inputTokens?: number; outputTokens?: number }
+export type AiProviderCompletion = {
+  text: string
+  model: string
+  inputTokens?: number
+  outputTokens?: number
+  sources?: Array<{ title: string; url: string }>
+}
 
 /** Thrown when a provider's HTTP call fails (transport error, non-2xx, or an empty body). */
 export class AiProviderTransportError extends Error {
@@ -50,6 +58,11 @@ type ProviderInput = {
     userText: string,
     document?: { pdfBase64: string },
     format?: 'json' | 'text',
+  ) => Promise<AiProviderCompletion>
+  groundedComplete?: (
+    config: Required<Pick<AiProviderConfig, 'apiKey' | 'model'>> & { baseUrl?: string; fallbackModels?: string[] },
+    system: string,
+    userText: string,
   ) => Promise<AiProviderCompletion>
   /** Optional streaming implementation for the interactive study tutor. */
   stream?: (
@@ -386,9 +399,9 @@ async function* streamOpenAiCompatible(
 }
 
 /** Google Gemini generateContent API — https://ai.google.dev/api/generate-content */
-async function completeGemini(config: Required<Pick<AiProviderConfig, 'apiKey' | 'model'>> & { fallbackModels?: string[] }, system: string, userText: string, document?: { pdfBase64: string }, format: 'json' | 'text' = 'json'): Promise<AiProviderCompletion> {
+async function completeGemini(config: Required<Pick<AiProviderConfig, 'apiKey' | 'model'>> & { fallbackModels?: string[] }, system: string, userText: string, document?: { pdfBase64: string }, format: 'json' | 'text' = 'json', options: { googleSearch?: boolean } = {}): Promise<AiProviderCompletion> {
   const ai = new GoogleGenAI({ apiKey: config.apiKey })
-  const generateWithModel = async (model: string): Promise<{ text: string; inputTokens?: number; outputTokens?: number }> => {
+  const generateWithModel = async (model: string): Promise<{ text: string; inputTokens?: number; outputTokens?: number; sources?: Array<{ title: string; url: string }> }> => {
     try {
       const response = await ai.models.generateContent({
         model,
@@ -403,6 +416,7 @@ async function completeGemini(config: Required<Pick<AiProviderConfig, 'apiKey' |
           maxOutputTokens: format === 'text' ? MAX_CHAT_TOKENS : MAX_TOKENS,
           temperature: 0,
           ...(format === 'text' ? { abortSignal: AbortSignal.timeout(CHAT_PROVIDER_TIMEOUT_MS) } : {}),
+          ...(options.googleSearch ? { tools: [{ googleSearch: {} }] } : {}),
           // Gemini 2.5+ thinks before it answers; for a chat reply the student
           // wants words on screen fast, so cap thinking at minimal. Only 2.5
           // models accept MINIMAL — 3.x rejects it with a 400 — so the guard
@@ -431,6 +445,13 @@ async function completeGemini(config: Required<Pick<AiProviderConfig, 'apiKey' |
       if (!text.trim()) throw new AiProviderTransportError('Gemini', 'the model returned no text')
       return {
         text,
+        ...(options.googleSearch ? {
+          sources: [...new Map((response.candidates?.[0]?.groundingMetadata?.groundingChunks ?? [])
+            .flatMap((chunk) => chunk.web?.uri && /^https?:\/\//i.test(chunk.web.uri)
+              ? [[chunk.web.uri, { title: chunk.web.title?.trim() || chunk.web.uri, url: chunk.web.uri }] as const]
+              : [])
+            .map(([, source]) => [source.url, source] as const)).values()].slice(0, 8),
+        } : {}),
         ...(typeof response.usageMetadata?.promptTokenCount === 'number' ? { inputTokens: response.usageMetadata.promptTokenCount } : {}),
         ...(typeof response.usageMetadata?.candidatesTokenCount === 'number' ? { outputTokens: response.usageMetadata.candidatesTokenCount } : {}),
       }
@@ -557,6 +578,13 @@ function makeProvider(input: ProviderInput): AiProvider {
         format,
       ),
   }
+  if (input.groundedComplete) {
+    provider.completeGrounded = (system, userText) => input.groundedComplete!(
+      { apiKey: input.config.apiKey!, model: input.config.model, baseUrl: input.config.baseUrl!, fallbackModels: input.config.fallbackModels },
+      system,
+      userText,
+    )
+  }
   if (!input.stream) return provider
   return { ...provider, completeStream: input.stream.bind(undefined, { apiKey: input.config.apiKey!, model: input.config.model, baseUrl: input.config.baseUrl!, fallbackModels: input.config.fallbackModels }) }
 }
@@ -635,7 +663,13 @@ export function getConfiguredProviders(): AiProvider[] {
     }))
   }
   if (providers.gemini.apiKey) {
-    configured.push(makeProvider({ id: 'gemini', config: providers.gemini, complete: completeGemini, stream: streamGemini }))
+    configured.push(makeProvider({
+      id: 'gemini',
+      config: providers.gemini,
+      complete: completeGemini,
+      groundedComplete: (config, system, userText) => completeGemini(config, system, userText, undefined, 'text', { googleSearch: true }),
+      stream: streamGemini,
+    }))
   }
   if (providers.nvidia.apiKey) {
     configured.push(makeProvider({

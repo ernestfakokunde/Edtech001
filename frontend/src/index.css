@@ -3131,6 +3131,11 @@ body:has(.learn-chat-page) { overflow: hidden; }
 .learn-answer-content p,
 .learn-answer-content ul,
 .learn-answer-content ol { margin: 0; }
+.learn-answer-content h1,
+.learn-answer-content h2,
+.learn-answer-content h3 { margin: 0; font-size: 1.08em; font-weight: 700; }
+.learn-answer-content .katex-display { max-width: 100%; overflow-x: auto; overflow-y: hidden; padding: 2px 0; }
+.learn-answer-content a { color: var(--theme-brand); text-decoration: underline; text-underline-offset: 2px; }
 .learn-answer-content ul,
 .learn-answer-content ol { display: grid; gap: 7px; padding-left: 1.45em; }
 .learn-answer-content li { padding-left: .2em; }

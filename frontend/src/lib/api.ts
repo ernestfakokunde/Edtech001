@@ -441,7 +441,8 @@ export async function generateStudySetFromText(input: { documentText: string; ti
   return body.set
 }
 
-export type LearnChatMessage = { role: "user" | "assistant"; content: string; attachmentName?: string; quizSet?: GeneratedSet }
+export type LearnMode = "tutor" | "math" | "research" | "writing" | "theory"
+export type LearnChatMessage = { role: "user" | "assistant"; content: string; mode?: LearnMode; attachmentName?: string; quizSet?: GeneratedSet }
 export type SavedLearnChat = { id: string; title: string; updatedAt: string; preview?: string }
 export async function listLearnChats() {
   return request<{ chats: SavedLearnChat[] }>("/api/learn/history", { method: "GET" })
@@ -465,7 +466,7 @@ export async function uploadLearnDocument(file: File, chatId?: string): Promise<
   return { title: body.title, chatId: body.chatId }
 }
 export async function askLearnTutor(
-  input: { documentText?: string; documentName?: string; appendDocument?: boolean; attachmentName?: string; topic?: string; question: string; history: LearnChatMessage[]; chatId?: string; quizSetId?: string },
+  input: { documentText?: string; documentName?: string; appendDocument?: boolean; attachmentName?: string; topic?: string; question: string; history: LearnChatMessage[]; chatId?: string; quizSetId?: string; mode?: LearnMode },
   onChunk: (chunk: string) => void,
 ): Promise<{ quota: AiCreditQuota; chatId: string }> {
   const send = async () => fetchWithOfflineMessage(`${API_URL}/api/learn/chat`, {

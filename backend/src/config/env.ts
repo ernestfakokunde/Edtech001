@@ -171,7 +171,7 @@ export const env = {
       gemini: {
         label: 'Google Gemini',
         apiKey: cleanSecret(process.env.GEMINI_API_KEY),
-        model: process.env.GEMINI_MODEL ?? 'gemini-2.5-flash',
+        model: process.env.GEMINI_MODEL ?? 'gemini-4-hydrogen',
         // When the primary model is rate-limited or overloaded (or the model
         // id does not exist for this key), lighter siblings take over — they
         // usually have spare capacity during demand spikes.

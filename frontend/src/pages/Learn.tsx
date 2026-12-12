@@ -1,9 +1,12 @@
 import { Fragment, useEffect, useRef, useState, type DragEvent, type FormEvent, type KeyboardEvent, type ReactNode } from "react";
-import { ArrowUp, BookOpen, Check, ChevronDown, Copy, FileText, Lightbulb, Paperclip, PanelLeftClose, PanelLeftOpen, RotateCcw } from "lucide-react";
+import { ArrowUp, BookOpen, Calculator, Check, ChevronDown, Copy, FileText, Lightbulb, Paperclip, PanelLeftClose, PanelLeftOpen, PenLine, RotateCcw, Search } from "lucide-react";
 import ReactMarkdown from "react-markdown";
 import rehypeHighlight from "rehype-highlight";
+import rehypeKatex from "rehype-katex";
+import remarkMath from "remark-math";
 import "highlight.js/styles/github-dark.css";
-import { askLearnTutor, errorMessage, getLearnChat, listLearnChats, uploadFileProblem, uploadLearnDocument, type AiCreditQuota, type LearnChatMessage, type SavedLearnChat } from "../lib/api";
+import "katex/dist/katex.min.css";
+import { askLearnTutor, errorMessage, getLearnChat, listLearnChats, uploadFileProblem, uploadLearnDocument, type AiCreditQuota, type LearnChatMessage, type LearnMode, type SavedLearnChat } from "../lib/api";
 
 
 function formatLearnChatTitle(title: string) {
@@ -24,77 +27,27 @@ function looksLikePastedStudyMaterial(value: string) {
 function displayTutorText(content: string) {
   return content
     .replace(/\r\n?/g, "\n")
-    .replace(/\*\*(.*?)\*\*/g, "$1")
-    .replace(/__(.*?)__/g, "$1")
-    .replace(/^\s*#+\s*/gm, "")
-    .replace(/^\s*\*\s+/gm, "• ")
     .replace(/[ \t]+\n/g, "\n")
     .replace(/\n{2,}/g, "\n\n")
     .trim();
 }
 
 function renderTutorProse(content: string): ReactNode {
-  const blocks: Array<{ type: "paragraph" | "unordered"; lines: string[] }> = [];
-  let separated = false;
-  for (const line of displayTutorText(content).split("\n").map((value) => value.replace(/^\s*(?:\u00e2\u20ac\u00a2|\u2022)\s+/, "- "))) {
-    if (!line.trim()) { separated = true; continue; }
-    const unordered = line.match(/^\s*[-*•]\s+(.+)$/);
-    const ordered = line.match(/^\s*\d+[.)]\s+(.+)$/);
-    if (unordered || ordered) {
-      const type = "unordered";
-      const previous = blocks.at(-1);
-      if (previous?.type === type && !separated) previous.lines.push((unordered ?? ordered)![1]);
-      else blocks.push({ type, lines: [(unordered ?? ordered)![1]] });
-      separated = false;
-    } else {
-      const previous = blocks.at(-1);
-      if (previous?.type === "paragraph" && !separated) previous.lines.push(line.trim());
-      else blocks.push({ type: "paragraph", lines: [line.trim()] });
-      separated = false;
-    }
-  }
-
-  const readableBlocks: typeof blocks = [];
-  for (let index = 0; index < blocks.length; index += 1) {
-    const block = blocks[index];
-    const introLine = block.type === "paragraph"
-      ? block.lines.findIndex((line) => line.trim().endsWith(":")
-        && /\b(?:here are|key characteristics|characteristics|key points|main points|major tasks|steps|following|include|examples|types|features|factors|benefits|reasons|components|elements|methods|stages|criteria)\b/i.test(line))
-      : -1;
-    if (introLine < 0) { readableBlocks.push(block); continue; }
-
-    if (introLine > 0) readableBlocks.push({ type: "paragraph", lines: block.lines.slice(0, introLine) });
-    readableBlocks.push({ type: "paragraph", lines: [block.lines[introLine]] });
-    const items: string[] = block.lines.slice(introLine + 1).map((line) => line.trim()).filter(Boolean);
-    let next = index + 1;
-    let stopped = false;
-    while (next < blocks.length && blocks[next].type === "paragraph") {
-      for (const line of blocks[next].lines) {
-        const item = line.trim();
-        if (!item) continue;
-        if (item.length > 260 || /^(?:extra context|note|in summary|overall|conclusion)\b/i.test(item)) { stopped = true; break; }
-        items.push(item);
-      }
-      if (stopped) break;
-      next += 1;
-    }
-    if (items.length >= 2) {
-      readableBlocks.push({ type: "unordered", lines: items });
-      if (stopped) {
-        const remainder = blocks[next].lines.slice(blocks[next].lines.findIndex((line) => line.trim().length > 260 || /^(?:extra context|note|in summary|overall|conclusion)\b/i.test(line.trim())));
-        if (remainder.length) readableBlocks.push({ type: "paragraph", lines: remainder });
-        index = next;
-      } else index = next - 1;
-    } else {
-      if (items.length) readableBlocks.push({ type: "paragraph", lines: items });
-    }
-  }
-
-  return <div className="learn-answer-content">{readableBlocks.map((block, index) => {
-    if (block.type === "unordered") return <ul key={index}>{block.lines.map((item, itemIndex) => <li key={itemIndex}>{item}</li>)}</ul>;
-    return <p key={index}>{block.lines.join(" ")}</p>;
-  })}</div>;
+  return <div className="learn-answer-content">
+    <ReactMarkdown
+      remarkPlugins={[remarkMath]}
+      rehypePlugins={[rehypeKatex, rehypeHighlight]}
+      components={{ a: ({ href, children }) => <a href={href} target="_blank" rel="noopener noreferrer">{children}</a> }}
+    >{displayTutorText(content)}</ReactMarkdown>
+  </div>;
 }
+
+const LEARN_MODES: Array<{ id: Exclude<LearnMode, "theory">; label: string; Icon: typeof BookOpen; description: string }> = [
+  { id: "tutor", label: "Tutor", Icon: BookOpen, description: "Understand topics and course material step by step." },
+  { id: "math", label: "Math editor", Icon: Calculator, description: "Solve problems and write rendered LaTeX equations." },
+  { id: "research", label: "Research", Icon: Search, description: "Search the web and include verified source links." },
+  { id: "writing", label: "Writing help", Icon: PenLine, description: "Plan, draft, and improve academic writing." },
+];
 
 function TutorCodeBlock({ language, code }: { language: string; code: string }) {
   const [copied, setCopied] = useState(false);
@@ -142,6 +95,7 @@ function renderTutorText(content: string): ReactNode {
 }
 
 export function LearnWithAI({ theoryMode = false }: { theoryMode?: boolean }) {
+  const [mode, setMode] = useState<LearnMode>(theoryMode ? "theory" : "tutor");
   const [topicInput, setTopicInput] = useState("");
   const [activeTopic, setActiveTopic] = useState("");
   const [fileTitle, setFileTitle] = useState("");
@@ -159,8 +113,10 @@ export function LearnWithAI({ theoryMode = false }: { theoryMode?: boolean }) {
   const [historyOpen, setHistoryOpen] = useState(true);
   const fileInput = useRef<HTMLInputElement>(null);
   const bottom = useRef<HTMLDivElement>(null);
+  const composerInput = useRef<HTMLTextAreaElement>(null);
   const uploadRequestId = useRef(0);
 
+  const activeMode = theoryMode ? "theory" : mode;
   const sessionTitle = attachment?.title || fileTitle || activeTopic;
   const isTopicSession = Boolean(activeTopic && !attachment && !fileTitle);
 
@@ -185,6 +141,7 @@ export function LearnWithAI({ theoryMode = false }: { theoryMode?: boolean }) {
       setActiveTopic(chat.topic ?? "");
       setDocumentText(chat.documentText ?? "");
       setMessages(chat.messages);
+      setMode(theoryMode ? "theory" : [...chat.messages].reverse().find((message) => message.role === "user" && message.mode)?.mode ?? "tutor");
       setQuota(null);
     } catch (reason) { setError(errorMessage(reason, "We could not open that chat. Please try again.")); }
     finally { setBusy(false); }
@@ -216,7 +173,7 @@ export function LearnWithAI({ theoryMode = false }: { theoryMode?: boolean }) {
       setFileTitle(result.title);
       setQuestion("");
       setMessages((current) => [...current,
-        { role: "user", content: "Show me what this document covers.", attachmentName: result.title },
+        { role: "user", content: "Show me what this document covers.", mode: activeMode, attachmentName: result.title },
         { role: "assistant", content: "" },
       ]);
       setBusy(true);
@@ -227,6 +184,7 @@ export function LearnWithAI({ theoryMode = false }: { theoryMode?: boolean }) {
           question: "Orient me to this document: explain what it is about, map its main topics, give me the central takeaway, and suggest useful ways to study it. Keep this introduction short; we will work through the sections after that.",
           history: [],
           chatId: result.chatId,
+          mode: activeMode,
         }, (chunk) => setMessages((current) => current.map((message, index) => index === current.length - 1 && message.role === "assistant" ? { ...message, content: message.content + chunk } : message)));
         setChatId(resultForLesson.chatId);
         setQuota(resultForLesson.quota);
@@ -258,7 +216,7 @@ export function LearnWithAI({ theoryMode = false }: { theoryMode?: boolean }) {
       setFileTitle("Pasted study material");
       setDocumentText("");
       setMessages([
-        { role: "user", content: "Show me what this material covers." },
+        { role: "user", content: "Show me what this material covers.", mode: activeMode },
         { role: "assistant", content: "" },
       ]);
       setTopicInput("");
@@ -269,6 +227,7 @@ export function LearnWithAI({ theoryMode = false }: { theoryMode?: boolean }) {
           documentName: "Pasted study material",
           question: "Orient me to this material: explain what it is about, map its main topics, give me the central takeaway, and suggest useful ways to study it. Keep this introduction short; we will work through the sections after that.",
           history: [],
+          mode: activeMode,
         }, (chunk) => setMessages((current) => current.map((message, index) => index === current.length - 1 && message.role === "assistant" ? { ...message, content: message.content + chunk } : message)));
         setChatId(result.chatId);
         setQuota(result.quota);
@@ -287,7 +246,7 @@ export function LearnWithAI({ theoryMode = false }: { theoryMode?: boolean }) {
     setDocumentText("");
     // Keep the student's exact intent visible in the conversation. The server
     // receives the same text and decides how to respond safely.
-    setMessages([{ role: "user", content: topic }]);
+    setMessages([{ role: "user", content: topic, mode: activeMode }]);
     setTopicInput("");
     setBusy(true);
     try {
@@ -298,6 +257,7 @@ export function LearnWithAI({ theoryMode = false }: { theoryMode?: boolean }) {
           ? `Start a theory quiz on “${topic}”. Act as an interactive examiner: ask one open-ended question at a time and wait for my answer. Do not reveal the answer before I respond. After each response, assess it, explain any gaps briefly, then ask the next question.`
           : topic,
         history: [],
+        mode: activeMode,
       }, (chunk) => setMessages((current) => current.map((message, index) => index === current.length - 1 && message.role === "assistant" ? { ...message, content: message.content + chunk } : message)));
       setChatId(result.chatId);
       void listLearnChats().then(({ chats }) => setSavedChats(chats)).catch(() => undefined);
@@ -316,13 +276,13 @@ export function LearnWithAI({ theoryMode = false }: { theoryMode?: boolean }) {
     // replies can be longer than that after streaming a full explanation.
     const history = messages.slice(-20).map((message) => ({ ...message, content: message.content.slice(0, 2000) }));
     setQuestion(""); setError(""); setBusy(true);
-    setMessages((current) => [...current, { role: "user", content: asked, ...(attachment?.ready ? { attachmentName: attachment.title } : {}) }]);
+    setMessages((current) => [...current, { role: "user", content: asked, mode: activeMode, ...(attachment?.ready ? { attachmentName: attachment.title } : {}) }]);
     try {
       setMessages((current) => [...current, { role: "assistant", content: "" }]);
       const tutorQuestion = theoryMode
         ? `${asked}\n\nContinue in theory examiner mode: assess my answer to the previous open-ended question, briefly explain what is correct or missing, then ask exactly one next question. If this is my first answer, ask one question based on the topic or attached material. Do not give away the answer before I respond.`
         : asked;
-      const result = await askLearnTutor({ documentText: documentText || undefined, documentName: attachment?.title ?? (fileTitle || undefined), topic: activeTopic || undefined, question: tutorQuestion, history, chatId }, (chunk) => setMessages((current) => current.map((message, index) => index === current.length - 1 && message.role === "assistant" ? { ...message, content: message.content + chunk } : message)));
+      const result = await askLearnTutor({ documentText: documentText || undefined, documentName: attachment?.title ?? (fileTitle || undefined), topic: activeTopic || undefined, question: tutorQuestion, history, chatId, mode: activeMode }, (chunk) => setMessages((current) => current.map((message, index) => index === current.length - 1 && message.role === "assistant" ? { ...message, content: message.content + chunk } : message)));
       setChatId(result.chatId);
       if (attachment?.ready) setAttachment(null);
       void listLearnChats().then(({ chats }) => setSavedChats(chats)).catch(() => undefined);
@@ -344,6 +304,19 @@ export function LearnWithAI({ theoryMode = false }: { theoryMode?: boolean }) {
 
   function resetSession() {
     startNewChat();
+  }
+
+  function insertMathTemplate() {
+    const value = sessionTitle ? question : topicInput;
+    const start = composerInput.current?.selectionStart ?? value.length;
+    const template = "$$\n\n$$";
+    const next = `${value.slice(0, start)}${template}${value.slice(start)}`;
+    if (sessionTitle) setQuestion(next);
+    else setTopicInput(next);
+    requestAnimationFrame(() => {
+      composerInput.current?.focus();
+      composerInput.current?.setSelectionRange(start + 3, start + 3);
+    });
   }
 
   return (
@@ -397,8 +370,8 @@ export function LearnWithAI({ theoryMode = false }: { theoryMode?: boolean }) {
           {!sessionTitle ? (
             <div className="w-full max-w-[610px] text-center">
               <span className="mx-auto mb-18 grid size-56 place-items-center rounded-18 border border-line bg-white text-brand shadow-card"><Lightbulb size={25} /></span>
-              <h1 className="m-0 text-[clamp(26px,5vw,38px)] font-bold tracking-[-.04em] text-ink">{theoryMode ? "Start a theory quiz" : "What would you like to learn?"}</h1>
-              <p className="mx-auto mt-10 max-w-480 text-16 leading-170 text-muted">{theoryMode ? "Choose a topic or attach your notes. Your AI examiner will ask one open-ended question at a time, review your answers, and help you improve." : "Ask anything or attach a PDF or DOCX. Your tutor will start with a clear overview, then guide you through the document section by section."}</p>
+              <h1 className="m-0 text-[clamp(26px,5vw,38px)] font-bold tracking-[-.04em] text-ink">{theoryMode ? "Start a theory quiz" : activeMode === "math" ? "Work through a maths problem" : activeMode === "research" ? "Research a question" : activeMode === "writing" ? "Get help with your writing" : "What would you like to learn?"}</h1>
+              <p className="mx-auto mt-10 max-w-480 text-16 leading-170 text-muted">{theoryMode ? "Choose a topic or attach your notes. Your AI examiner will ask one open-ended question at a time, review your answers, and help you improve." : activeMode === "math" ? "Ask for a worked solution or enter an expression. Equations are rendered in readable mathematical notation." : activeMode === "research" ? "Ask a research question for a web-grounded answer with links to the sources used." : activeMode === "writing" ? "Bring an idea, outline, paragraph, or draft to plan and improve." : "Ask anything or attach a PDF or DOCX. Your tutor will start with a clear overview, then guide you through the document section by section."}</p>
               <button className="mt-14 inline-flex min-h-40 items-center gap-7 text-13 font-semibold text-brand hover:underline" type="button" disabled={uploading} onClick={() => fileInput.current?.click()}><Paperclip size={16} /> {uploading ? "Reading your document..." : "Attach a PDF or DOCX"}</button>
             </div>
           ) : (
@@ -409,7 +382,7 @@ export function LearnWithAI({ theoryMode = false }: { theoryMode?: boolean }) {
                   <div className={`flex max-w-[min(680px,94%)] max-760:max-w-[96%] flex-col gap-7 ${message.role === "user" ? "items-end" : "items-start"}`}>
                     {message.role === "user" && message.attachmentName && <div className="flex w-[min(220px,78vw)] items-start gap-9 rounded-12 border border-line bg-white px-12 py-10 text-left text-12 text-ink shadow-sm"><FileText size={16} className="mt-1 shrink-0 text-brand" /><span className="min-w-0 flex-1"><strong className="block break-words font-semibold">{message.attachmentName}</strong><small className="mt-2 block text-11 text-muted">{message.attachmentName.split(".").pop()?.toUpperCase() ?? "FILE"}</small></span></div>}
                     <div className={`learn-chat-message whitespace-pre-line break-words ${message.role === "user" ? "rounded-14 bg-brand px-14 py-10 text-white" : "pt-5 text-ink"}`}>
-                      {message.role === "assistant" ? renderTutorText(message.content) : message.content}
+                      {message.role === "assistant" || message.mode === "math" ? renderTutorText(message.content) : message.content}
                     </div>
                   </div>
                 </article>
@@ -422,10 +395,24 @@ export function LearnWithAI({ theoryMode = false }: { theoryMode?: boolean }) {
 
         {error && <p className="m-0 pb-9 text-14 text-danger">{error}</p>}
 
+        {!theoryMode && <div className="mb-8 flex flex-wrap items-center gap-6" role="group" aria-label="Choose assistant mode">
+          {LEARN_MODES.map(({ id, label, Icon }) => <button
+            key={id}
+            type="button"
+            aria-pressed={mode === id}
+            onClick={() => setMode(id)}
+            className={`inline-flex min-h-34 items-center gap-6 rounded-full border px-11 py-6 text-12 font-semibold transition-colors ${mode === id ? "border-brand bg-pale text-brand" : "border-line bg-white text-muted hover:border-brand hover:text-brand"}`}
+          ><Icon size={14} />{label}</button>)}
+          <span className="ml-3 text-11 text-muted">{LEARN_MODES.find((item) => item.id === mode)?.description}</span>
+        </div>}
+        {!theoryMode && activeMode === "math" && <div className="mb-6 flex items-center justify-between gap-8 text-11 text-muted">
+          <span>Use $...$ inline or $$...$$ for a display equation.</span>
+          <button type="button" onClick={insertMathTemplate} className="shrink-0 rounded-7 border border-line bg-white px-8 py-5 font-semibold text-brand hover:border-brand" aria-label="Insert a display equation">Insert equation</button>
+        </div>}
         <form className="learn-chat-composer sticky bottom-0 mb-8 grid grid-cols-[auto_1fr_auto] items-end gap-8 rounded-15 border border-line bg-white px-12 py-10 shadow-card focus-within:border-outline focus-within:shadow-focus" onSubmit={(event) => sessionTitle ? void sendQuestion(event) : void startTopicSession(event)}>
           {attachment && <div className="col-span-3 flex min-w-0 items-center gap-9 rounded-9 bg-pale px-12 py-10 text-13 text-ink" role="status"><FileText size={17} className="shrink-0 text-brand" /><span className="min-w-0 flex-1 truncate">{attachment.title}</span><span className="shrink-0 text-12 text-muted">{uploading ? "Uploading…" : attachment.ready ? "Ready" : "Preparing…"}</span></div>}
           <button className="grid size-40 max-760:size-44 place-items-center rounded-10 text-muted hover:bg-pale hover:text-brand" type="button" aria-label="Attach a document" disabled={uploading || Boolean(attachment)} onClick={() => fileInput.current?.click()}><Paperclip size={19} /></button>
-          <textarea className="learn-chat-input max-h-140 min-h-40 resize-none border-0 bg-transparent py-8 text-16 leading-150 text-ink outline-0 placeholder:text-muted" rows={1} value={sessionTitle ? question : topicInput} onChange={(event) => sessionTitle ? setQuestion(event.target.value) : setTopicInput(event.target.value)} onKeyDown={sessionTitle ? onComposerKeyDown : undefined} placeholder={sessionTitle ? (isTopicSession ? `${theoryMode ? "Answer or ask about" : "Ask about"} ${activeTopic}...` : "Ask a question about your document...") : (theoryMode ? "Enter a topic to be quizzed on..." : "Start with a topic...")} disabled={busy} aria-label={sessionTitle ? "Ask your AI tutor" : "Topic to learn"} aria-keyshortcuts={sessionTitle ? "Enter" : undefined} />
+          <textarea ref={composerInput} className="learn-chat-input max-h-140 min-h-40 resize-none border-0 bg-transparent py-8 text-16 leading-150 text-ink outline-0 placeholder:text-muted" rows={1} value={sessionTitle ? question : topicInput} onChange={(event) => sessionTitle ? setQuestion(event.target.value) : setTopicInput(event.target.value)} onKeyDown={sessionTitle ? onComposerKeyDown : undefined} placeholder={sessionTitle ? (activeMode === "math" ? "Ask about a problem or enter an expression..." : isTopicSession ? `${theoryMode ? "Answer or ask about" : "Ask about"} ${activeTopic}...` : "Ask a question about your document...") : (theoryMode ? "Enter a topic to be quizzed on..." : activeMode === "math" ? "Start with a topic, problem, or equation..." : activeMode === "research" ? "What would you like to research?" : activeMode === "writing" ? "What are you writing or working on?" : "Start with a topic...")} disabled={busy} aria-label={sessionTitle ? "Ask your AI tutor" : "Topic to learn"} aria-keyshortcuts={sessionTitle ? "Enter" : undefined} />
           <button className="grid size-40 max-760:size-44 place-items-center rounded-10 bg-brand text-white disabled:cursor-not-allowed disabled:opacity-40" type="submit" aria-label={sessionTitle ? "Send question" : "Start learning"} disabled={sessionTitle ? (!question.trim() || busy || uploading || (!attachment?.ready && !documentText && !activeTopic && !(chatId && fileTitle))) : topicInput.trim().length < 2}><ArrowUp size={19} /></button>
         </form>
         <p className="mb-14 text-center text-12 text-muted">AI can make mistakes. Check important details against your original material.</p>

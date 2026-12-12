@@ -1,7 +1,7 @@
 import { randomUUID } from 'node:crypto'
 import type { Request, Response } from 'express'
 import type { AuthenticatedRequest } from '../middleware/auth.js'
-import { AiNotConfiguredError, chatWithStudyMaterialStream, GenerationFailedError, type StudyChatMessage } from '../services/ai.service.js'
+import { AiNotConfiguredError, AiResearchUnavailableError, chatWithStudyMaterialStream, GenerationFailedError, type StudyChatMessage, type StudyChatMode } from '../services/ai.service.js'
 import { extractLessonText } from '../utils/extractText.js'
 import { assertDocumentSignature, fileExtension } from '../utils/file.js'
 import { AiCreditsExhaustedError, completeAiCredit, getAiCreditQuota, refundAiCredit, reserveAiCredit } from '../services/aiCredits.service.js'
@@ -15,7 +15,8 @@ const FREE_CHAT_HISTORY_MESSAGES = 5
 const PAID_CHAT_HISTORY_MESSAGES = 20
 const FREE_CHAT_RETENTION = 5
 const PAID_CHAT_RETENTION = 50
-type StoredLearnMessage = StudyChatMessage & { attachmentName?: string; quizSet?: Prisma.InputJsonValue; partDone?: boolean; lessonPartIdx?: number }
+type StoredLearnMessage = StudyChatMessage & { mode?: StudyChatMode; attachmentName?: string; quizSet?: Prisma.InputJsonValue; partDone?: boolean; lessonPartIdx?: number }
+const STUDY_CHAT_MODES = new Set<StudyChatMode>(['tutor', 'math', 'research', 'writing', 'theory'])
 
 function isContinueRequest(question: string) { return /^(?:next(?:\s+section)?|continue(?:\s+to\s+the\s+next\s+section)?|go\s+on|move\s+on)[.!?]*$/i.test(question.trim()) }
 function shortPartSummary(answer: string) {
@@ -51,9 +52,9 @@ function readStoredMessages(value: unknown): StoredLearnMessage[] {
   if (!Array.isArray(value)) return []
   return value.flatMap((entry) => {
     if (!entry || typeof entry !== 'object') return []
-    const item = entry as { role?: unknown; content?: unknown; attachmentName?: unknown; quizSet?: unknown; partDone?: unknown; lessonPartIdx?: unknown }
+    const item = entry as { role?: unknown; content?: unknown; mode?: unknown; attachmentName?: unknown; quizSet?: unknown; partDone?: unknown; lessonPartIdx?: unknown }
     return (item.role === 'user' || item.role === 'assistant') && typeof item.content === 'string'
-      ? [{ role: item.role as StudyChatMessage['role'], content: item.content.slice(0, 8000), ...(typeof item.attachmentName === 'string' ? { attachmentName: item.attachmentName.slice(0, 255) } : {}), ...(item.quizSet && typeof item.quizSet === 'object' ? { quizSet: item.quizSet as Prisma.InputJsonValue } : {}), ...(item.partDone === true ? { partDone: true } : {}), ...(Number.isInteger(item.lessonPartIdx) && Number(item.lessonPartIdx) >= 0 ? { lessonPartIdx: Number(item.lessonPartIdx) } : {}) }]
+      ? [{ role: item.role as StudyChatMessage['role'], content: item.content.slice(0, 8000), ...(typeof item.mode === 'string' && STUDY_CHAT_MODES.has(item.mode as StudyChatMode) ? { mode: item.mode as StudyChatMode } : {}), ...(typeof item.attachmentName === 'string' ? { attachmentName: item.attachmentName.slice(0, 255) } : {}), ...(item.quizSet && typeof item.quizSet === 'object' ? { quizSet: item.quizSet as Prisma.InputJsonValue } : {}), ...(item.partDone === true ? { partDone: true } : {}), ...(Number.isInteger(item.lessonPartIdx) && Number(item.lessonPartIdx) >= 0 ? { lessonPartIdx: Number(item.lessonPartIdx) } : {}) }]
       : []
   }).slice(-100)
 }
@@ -134,7 +135,7 @@ export async function readLearnDocument(request: Request, response: Response) {
 export async function askLearnTutor(request: Request, response: Response) {
   const { profile } = request as AuthenticatedRequest
   const body = request.body && typeof request.body === 'object'
-    ? request.body as { documentText?: unknown; documentName?: unknown; appendDocument?: unknown; attachmentName?: unknown; topic?: unknown; question?: unknown; history?: unknown; chatId?: unknown; quizSetId?: unknown }
+    ? request.body as { documentText?: unknown; documentName?: unknown; appendDocument?: unknown; attachmentName?: unknown; topic?: unknown; question?: unknown; history?: unknown; chatId?: unknown; quizSetId?: unknown; mode?: unknown }
     : {}
   const requestedChatId = typeof body.chatId === 'string' ? body.chatId : undefined
   let savedChat = requestedChatId
@@ -153,6 +154,10 @@ export async function askLearnTutor(request: Request, response: Response) {
     : incomingName || savedChat?.documentName || ''
   const attachmentName = typeof body.attachmentName === 'string' ? body.attachmentName.trim().slice(0, 255) : ''
   const question = typeof body.question === 'string' ? body.question.trim() : ''
+  const mode = body.mode === undefined ? 'tutor' : body.mode
+  if (typeof mode !== 'string' || !STUDY_CHAT_MODES.has(mode as StudyChatMode)) {
+    response.status(400).json({ message: 'Choose a supported study mode.' }); return
+  }
   if (text.length > MAX_DOCUMENT_TEXT || (!text && !savedChat && (topic.length < 2 || topic.length > 200))) {
     response.status(400).json({ message: 'Start with a readable PDF or DOCX, or enter a topic of up to 200 characters.' }); return
   }
@@ -255,6 +260,7 @@ export async function askLearnTutor(request: Request, response: Response) {
       topic: lesson ? undefined : topic || undefined,
       question: tutorQuestion,
       history: history.slice(-historyLimit),
+      mode: mode as StudyChatMode,
       ...(lesson && activeLessonSection ? { lesson: { idx: activeLessonSection.idx, total: lesson.totalSections, title: activeLessonSection.title, runningSummary: lesson.runningSummary, outlineTitles, ...(introOnly ? { introOnly: true } : {}), ...(followUp ? { followUp: true } : {}) } } : {}),
     })) {
       if (partDone || introMarkerSeen) continue
@@ -287,7 +293,7 @@ export async function askLearnTutor(request: Request, response: Response) {
       const currentIndex = activeLessonSection.idx + 1
       await prisma.lesson.update({ where: { id: lesson.id }, data: { runningSummary, currentIndex, ...(currentIndex >= lesson.totalSections ? { status: 'completed' } : {}) } })
     }
-    const messages = [...storedHistory, { role: 'user' as const, content: question, ...(attachmentName ? { attachmentName } : {}) }, { role: 'assistant' as const, content: fullAnswer, ...(partDone && !followUp ? { partDone: true } : {}), ...(activeLessonSection && lesson ? { lessonPartIdx: activeLessonSection.idx } : {}), ...(quizSet ? { quizSet: JSON.parse(JSON.stringify(quizSet)) as Prisma.InputJsonValue } : {}) }].slice(-100)
+    const messages = [...storedHistory, { role: 'user' as const, content: question, mode: mode as StudyChatMode, ...(attachmentName ? { attachmentName } : {}) }, { role: 'assistant' as const, content: fullAnswer, ...(partDone && !followUp ? { partDone: true } : {}), ...(activeLessonSection && lesson ? { lessonPartIdx: activeLessonSection.idx } : {}), ...(quizSet ? { quizSet: JSON.parse(JSON.stringify(quizSet)) as Prisma.InputJsonValue } : {}) }].slice(-100)
     const chat = savedChat
       ? await prisma.learnChat.update({ where: { id: savedChat.id }, data: { messages, title: savedChat.title, topic: topic || null, documentName: documentName || null, documentText: null } })
       : await prisma.learnChat.create({ data: {
@@ -318,6 +324,10 @@ export async function askLearnTutor(request: Request, response: Response) {
     if (reason instanceof AiCreditsExhaustedError) {
       const quota = await getAiCreditQuota(profile.id)
       response.status(429).json({ message: `You have used all ${quota.limit} AI credits for this month. Your credits reset next month.`, quota })
+      return
+    }
+    if (reason instanceof AiResearchUnavailableError) {
+      response.status(503).json({ message: reason.message, code: 'AI_RESEARCH_NOT_CONFIGURED' })
       return
     }
     if (reason instanceof AiNotConfiguredError) { response.status(503).json({ message: 'AI tutoring is temporarily unavailable. Please try again later.', code: 'AI_NOT_CONFIGURED' }); return }
