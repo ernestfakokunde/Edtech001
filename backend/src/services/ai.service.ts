@@ -23,13 +23,6 @@ export type GeneratedItem = {
   }
 }
 
-export class AiResearchUnavailableError extends Error {
-  constructor() {
-    super('Web research needs a configured Gemini API key. Add GEMINI_API_KEY to the backend environment.')
-    this.name = 'AiResearchUnavailableError'
-  }
-}
-
 const PROMPT_VERSION = '5'
 const MAX_PROMPT_CHARACTERS = 60_000
 const MAX_CHAT_DOCUMENT_CHARACTERS = 12_000
@@ -89,7 +82,7 @@ export type StudyChatStreamEvent = AiProviderStreamEvent
 const STUDY_MODE_INSTRUCTIONS: Record<StudyChatMode, string> = {
   tutor: 'Teach the topic clearly and patiently. Explain terms simply, use examples, and show working for calculations.',
   math: 'Act as a mathematics tutor and equation editor. Show each necessary algebraic step clearly and concisely, define symbols, state assumptions, and check the result when practical. When listing roots, write each distinct root once and mark repeated roots, for example: r = 2 (repeated). Write inline equations with single dollar delimiters ($...$) and display equations with double dollar delimiters ($$...$$); keep LaTeX inside those delimiters so it renders. Never flatten fractions, exponents, roots, matrices, or multi-line derivations into ambiguous plain text.',
-  research: 'Use Google Search grounding to research the question. Prefer authoritative primary sources and recent material when recency matters. Separate sourced facts from your own synthesis, note conflicting or uncertain evidence, and never invent a citation. The response will include the verified web sources returned by search.',
+  research: 'Write a structured, evidence-focused research brief rather than a casual tutoring reply. Use the headings “Research brief”, “Key points”, and “Limitations” where they fit. Distinguish established facts from uncertainty and make the reasoning clear. Use only your model knowledge and study material supplied in this chat; do not claim live web search or invent citations, quotes, source titles, or links. When current or independently verified sources are needed, say they were not checked and suggest useful search terms or primary source types to consult.',
   writing: 'Help the student plan, draft, revise, or strengthen academic writing. Preserve their meaning and voice, give concrete edits and explain important changes. Never fabricate quotations, research findings, references, or citations; mark missing evidence as something to verify.',
   theory: 'Act as a supportive examiner. Ask one open-ended question at a time, wait for the student’s answer, then assess it kindly, explain what is correct or missing, and continue with one next question.',
 }
@@ -209,41 +202,13 @@ async function recordProviderFailure(provider: AiProvider, feature: string, star
 }
 
 export async function* chatWithStudyMaterialStream(input: { text?: string; topic?: string; question: string; history: StudyChatMessage[]; lesson?: LessonPromptContext; mode?: StudyChatMode }): AsyncGenerator<StudyChatStreamEvent> {
-  const candidates = input.mode === 'research'
-    ? getConfiguredProviders().filter((provider) => provider.id === 'gemini')
-    : resolveCandidates(null)
-  if (candidates.length === 0) {
-    if (input.mode === 'research') throw new AiResearchUnavailableError()
-    throw new AiNotConfiguredError()
-  }
+  const candidates = resolveCandidates(null)
+  if (candidates.length === 0) throw new AiNotConfiguredError()
   const prompt = buildStudyCoachPrompt(input)
+  const feature = input.mode === 'research' ? 'LEARN_RESEARCH' : 'LEARN_CHAT'
 
   const failures: string[] = []
   for (const provider of candidates) {
-    if (input.mode === 'research') {
-      if (!provider.completeGrounded) throw new AiNotConfiguredError('gemini')
-      const startedAt = Date.now()
-      try {
-        const result = await provider.completeGrounded(STUDY_COACH_SYSTEM_PROMPT, prompt)
-        const answer = cleanTutorReply(result.text)
-        const sources = result.sources ?? []
-        if (!answer || sources.length === 0) {
-          await recordProviderFailure(provider, 'LEARN_RESEARCH', startedAt, new Error('Google Search grounding returned no answer or verifiable sources'), 'INVALID_RESPONSE')
-          throw new GenerationFailedError('AI_FAILED', 'Google Search grounding returned no answer or verifiable sources.')
-        }
-        const sourceList = sources.map((source) => `- [${source.title}](${source.url})`).join('\n')
-        const finalAnswer = `${answer}\n\n### Sources\n${sourceList}`
-        await recordAiProviderCall({ provider: provider.id, model: result.model, feature: 'LEARN_RESEARCH', status: 'SUCCESS', latencyMs: Date.now() - startedAt, inputTokens: result.inputTokens, outputTokens: result.outputTokens, outputCharacters: finalAnswer.length })
-        yield { type: 'text', text: finalAnswer }
-        yield { type: 'completion', complete: true }
-        return
-      } catch (reason) {
-        if (reason instanceof GenerationFailedError) throw reason
-        await recordProviderFailure(provider, 'LEARN_RESEARCH', startedAt, reason)
-        const detail = reason instanceof Error ? reason.message : String(reason)
-        throw new GenerationFailedError(generationFailureCode([detail]), `${provider.label}: ${detail}`)
-      }
-    }
     if (!provider.completeStream) { failures.push(`${provider.label} does not support streaming`); continue }
     let chunked = ''
     let completed = false
@@ -263,21 +228,21 @@ export async function* chatWithStudyMaterialStream(input: { text?: string; topic
       }
       const answer = cleanTutorReply(chunked)
       if (answer && receivedCompletion && completed) {
-        await recordAiProviderCall({ provider: provider.id, model: provider.model, feature: 'LEARN_CHAT', status: 'SUCCESS', latencyMs: Date.now() - startedAt, outputCharacters: answer.length })
+        await recordAiProviderCall({ provider: provider.id, model: provider.model, feature, status: 'SUCCESS', latencyMs: Date.now() - startedAt, outputCharacters: answer.length })
         yield { type: 'completion', complete: true }
         return
       }
       const failure = new Error(answer
         ? 'the model stream ended before a complete response'
         : 'empty model reply')
-      await recordProviderFailure(provider, 'LEARN_CHAT', startedAt, failure, 'INVALID_RESPONSE')
+      await recordProviderFailure(provider, feature, startedAt, failure, 'INVALID_RESPONSE')
       if (answer) {
         yield { type: 'completion', complete: false }
         return
       }
       failures.push(`${provider.label} returned an empty or incomplete answer`)
     } catch (reason) {
-      await recordProviderFailure(provider, 'LEARN_CHAT', startedAt, reason)
+      await recordProviderFailure(provider, feature, startedAt, reason)
       // Once text has reached the client, switching providers would splice two
       // different answers together. Only fail over before the first chunk.
       if (chunked) throw new GenerationFailedError(generationFailureCode(failures), `${provider.label}: ${reason instanceof Error ? reason.message : String(reason)}`)

@@ -430,7 +430,7 @@ export function UserShell({ route, sub, profile, isAdmin, onLogout, children }: 
         onLogout={onLogout}
       />
       <div className={`user-shell-content min-h-screen max-1020:ml-0 ${sidebarCollapsed ? "ml-[88px]" : "ml-[216px]"}`}>
-        <header className="user-topbar sticky top-0 z-20 flex h-64 items-center gap-10 border-b border-line bg-white px-18 max-480:h-60 max-480:px-12">
+        <header className={`user-topbar sticky top-0 z-20 flex h-64 items-center gap-10 border-b border-line bg-white px-18 max-480:h-60 max-480:px-12 ${route === "learn" ? "learn-route-topbar" : ""}`}>
           <button className="hidden h-44 w-44 shrink-0 place-items-center rounded-10 border border-line bg-white text-muted max-1020:grid" aria-controls="user-sidebar" aria-expanded={open} aria-label={open ? "Close navigation" : "Open navigation"} onClick={() => setOpen((value) => !value)}>
             {open ? <X size={18} /> : <Menu size={18} />}
           </button>

@@ -53,7 +53,7 @@ function renderTutorProse(content: string): ReactNode {
 const LEARN_MODES: Array<{ id: Exclude<LearnMode, "theory">; label: string; Icon: typeof BookOpen; description: string }> = [
   { id: "tutor", label: "Tutor", Icon: BookOpen, description: "Understand topics and course material step by step." },
   { id: "math", label: "Math editor", Icon: Calculator, description: "Solve problems and write rendered LaTeX equations." },
-  { id: "research", label: "Research", Icon: Search, description: "Search the web and include verified source links." },
+  { id: "research", label: "Research", Icon: Search, description: "Structured, evidence-focused AI brief. No live web search." },
   { id: "writing", label: "Writing help", Icon: PenLine, description: "Plan, draft, and improve academic writing." },
 ];
 
@@ -614,7 +614,13 @@ export function LearnWithAI({ theoryMode = false, onQuizComplete }: { theoryMode
         {sessionTitle && <div className="learn-session-context">
         <div className="flex min-w-0 items-center gap-9">
             <span className="grid size-30 shrink-0 place-items-center rounded-9 bg-pale text-brand">{isTopicSession ? <Lightbulb size={15} /> : <FileText size={15} />}</span>
-            <div className="min-w-0"><strong className="block truncate text-13 text-ink">{sessionTitle}</strong><small className="block truncate text-11 text-muted">Private study session</small></div>
+            <div className="min-w-0 flex-1">
+              <div className="learn-session-title-row">
+                <strong className="block min-w-0 flex-1 truncate text-13 text-ink">{sessionTitle}</strong>
+                {activeMode === "research" && <span className="learn-research-badge" title="Structured AI synthesis; no live web search"><Search size={11} /> Research · AI only</span>}
+              </div>
+              <small className="block truncate text-11 text-muted">Private study session</small>
+            </div>
           </div>
           <div className="learn-session-actions flex shrink-0 items-center gap-8">{quota && <span className="rounded-full bg-pale px-10 py-7 text-12 font-semibold text-brand">{quota.remaining} credits</span>}<button className="learn-session-new-chat inline-flex min-h-40 shrink-0 items-center gap-6 rounded-9 border border-line bg-white px-10 py-8 text-12 font-semibold text-muted hover:border-brand hover:text-brand" aria-label="Start a new chat" title="Start a new chat" onClick={resetSession}><RotateCcw size={14} /><span>New chat</span></button></div>
         </div>}
@@ -644,7 +650,7 @@ export function LearnWithAI({ theoryMode = false, onQuizComplete }: { theoryMode
             <div className="learn-chat-start">
               <span className="learn-chat-start-icon"><Lightbulb size={22} /></span>
               <h1>{theoryMode ? "Start a theory quiz" : activeMode === "math" ? "Work through a maths problem" : activeMode === "research" ? "Research a question" : activeMode === "writing" ? "Get help with your writing" : "What would you like to learn?"}</h1>
-              <p>{theoryMode ? "Choose a topic or add notes. Your AI examiner will ask one question at a time and help you refine your answers." : activeMode === "math" ? "Ask a question or enter an expression. Your tutor will show a clear, worked solution." : activeMode === "research" ? "Ask a research question and get a source-linked answer." : activeMode === "writing" ? "Plan, draft, or improve your academic writing." : "Ask anything or add notes, a PDF, or a DOCX. Your tutor will guide you through it step by step."}</p>
+              <p>{theoryMode ? "Choose a topic or add notes. Your AI examiner will ask one question at a time and help you refine your answers." : activeMode === "math" ? "Ask a question or enter an expression. Your tutor will show a clear, worked solution." : activeMode === "research" ? "Get a structured, evidence-focused AI brief. No live web search or verified sources." : activeMode === "writing" ? "Plan, draft, or improve your academic writing." : "Ask anything or add notes, a PDF, or a DOCX. Your tutor will guide you through it step by step."}</p>
             </div>
           ) : (
             <div className="w-full space-y-14">
@@ -715,7 +721,7 @@ export function LearnWithAI({ theoryMode = false, onQuizComplete }: { theoryMode
           <textarea ref={composerInput} className="learn-chat-input max-h-140 min-h-40 resize-none border-0 bg-transparent py-8 text-16 leading-150 text-ink outline-0 placeholder:text-muted" rows={1} value={sessionTitle ? question : topicInput} onChange={(event) => sessionTitle ? setQuestion(event.target.value) : setTopicInput(event.target.value)} onKeyDown={onComposerKeyDown} placeholder={sessionTitle ? (activeMode === "math" ? "Ask about a problem or enter an expression..." : isTopicSession ? `${theoryMode ? "Answer or ask about" : "Ask about"} ${activeTopic}...` : "Ask a question about your document...") : (theoryMode ? "Enter a topic to be quizzed on..." : activeMode === "math" ? "Ask a question, enter a problem, or write an equation..." : activeMode === "research" ? "What would you like to research?" : activeMode === "writing" ? "What are you writing or working on?" : "Ask a question or enter a topic...")} disabled={busy || Boolean(retryTurn)} aria-label={sessionTitle ? "Ask your AI tutor" : theoryMode ? "Topic to quiz" : "Ask your first question"} aria-keyshortcuts="Enter" />
           <button className="grid size-40 max-760:size-44 place-items-center rounded-10 bg-brand text-white disabled:cursor-not-allowed disabled:opacity-40" type="submit" aria-label={sessionTitle ? "Send question" : "Start learning"} disabled={sessionTitle ? (!question.trim() || busy || Boolean(retryTurn) || uploading || (!attachment?.ready && !documentText && !activeTopic && !(chatId && fileTitle))) : topicInput.trim().length < 2 || Boolean(retryTurn) || busy}><ArrowUp size={19} /></button>
         </form>
-        <p className="learn-chat-disclaimer mb-14 text-center text-12 text-muted">AI can make mistakes. Check important details against your original material.</p>
+        <p className="learn-chat-disclaimer mb-14 text-center text-12 text-muted">AI can make mistakes. Verify important details.</p>
         <input ref={fileInput} className="hidden" type="file" accept="application/pdf,.pdf,application/vnd.openxmlformats-officedocument.wordprocessingml.document,.docx" onChange={(event) => void chooseFile(event.target.files?.[0])} />
       </section>
     </main>

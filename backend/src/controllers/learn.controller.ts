@@ -1,7 +1,7 @@
 import { randomUUID } from 'node:crypto'
 import type { Request, Response } from 'express'
 import type { AuthenticatedRequest } from '../middleware/auth.js'
-import { AiNotConfiguredError, AiResearchUnavailableError, chatWithStudyMaterialStream, GenerationFailedError, type StudyChatMessage, type StudyChatMode } from '../services/ai.service.js'
+import { AiNotConfiguredError, chatWithStudyMaterialStream, GenerationFailedError, type StudyChatMessage, type StudyChatMode } from '../services/ai.service.js'
 import { extractLessonText } from '../utils/extractText.js'
 import { assertDocumentSignature, fileExtension } from '../utils/file.js'
 import { AiCreditsExhaustedError, getAiCreditQuota, refundAiCredit, reserveAiCredit } from '../services/aiCredits.service.js'
@@ -377,6 +377,11 @@ export async function askLearnTutor(request: Request, response: Response) {
   } catch (reason) {
     if (creditReservation) await refundAiCredit(creditReservation.id)
     if (response.headersSent && streamStarted) {
+      if (reason instanceof GenerationFailedError) {
+        console.error('[learn/chat] AI provider failed during stream:', reason.code, reason.message)
+      } else {
+        console.error('[learn/chat] Tutor stream failed after response started:', reason)
+      }
       const message = reason instanceof GenerationFailedError && reason.code === 'AI_BUSY'
         ? 'Your tutor is busy right now. Please try again shortly.'
         : 'The answer was interrupted. Please try again.'
@@ -387,10 +392,6 @@ export async function askLearnTutor(request: Request, response: Response) {
     if (reason instanceof AiCreditsExhaustedError) {
       const quota = await getAiCreditQuota(profile.id)
       response.status(429).json({ message: `You have used all ${quota.limit} AI credits for this month. Your credits reset next month.`, quota })
-      return
-    }
-    if (reason instanceof AiResearchUnavailableError) {
-      response.status(503).json({ message: reason.message, code: 'AI_RESEARCH_NOT_CONFIGURED' })
       return
     }
     if (reason instanceof AiNotConfiguredError) { response.status(503).json({ message: 'AI tutoring is temporarily unavailable. Please try again later.', code: 'AI_NOT_CONFIGURED' }); return }
