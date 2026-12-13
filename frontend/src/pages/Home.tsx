@@ -1,4 +1,4 @@
-import { ArrowRight, Brain, CircleCheck, Clock3, Upload, Zap, ChevronRight, Menu } from "lucide-react";
+import { ArrowRight, Brain, CircleCheck, Clock3, Upload, Zap, ChevronRight, Menu, X } from "lucide-react";
 import { BrandCarousel } from "../components/BrandCarousel";
 import { go } from "../components/Layout";
 import { BrandLogo } from "../components/BrandLogo";
@@ -28,9 +28,10 @@ export function Home() {
               <button onClick={scrollToFeatures}>How it works</button>
             </nav>
             <div className="landing-nav-actions"><button className="landing-contact" onClick={() => go("login")}>Sign in</button><button className="landing-download" onClick={() => go("signup")}>Get started <ArrowRight size={14} /></button></div>
-            <button className="landing-mobile-menu" aria-label="Toggle navigation" aria-expanded={menuOpen} onClick={() => setMenuOpen((open) => !open)}>{menuOpen ? "\u00d7" : <Menu size={20} />}</button>
+            <button className="landing-mobile-start landing-download" onClick={() => go("signup")}>Get started <ArrowRight size={14} /></button>
+            <button className="landing-mobile-menu" aria-label={menuOpen ? "Close navigation" : "Open navigation"} aria-controls="landing-mobile-nav" aria-expanded={menuOpen} onClick={() => setMenuOpen((open) => !open)}>{menuOpen ? <X size={20} /> : <Menu size={20} />}</button>
           </header>
-          {menuOpen && <nav className="landing-mobile-nav" aria-label="Mobile navigation"><button onClick={() => { setMenuOpen(false); scrollToFeatures(); }}>Features</button><button onClick={() => { setMenuOpen(false); go("hierarchy"); }}>Courses</button><button onClick={() => { setMenuOpen(false); scrollToPricing(); }}>Pricing</button><button onClick={() => { setMenuOpen(false); go("login"); }}>Sign in</button></nav>}
+          <nav id="landing-mobile-nav" className="landing-mobile-nav" aria-label="Mobile navigation" hidden={!menuOpen}><button onClick={() => { setMenuOpen(false); scrollToFeatures(); }}>Features</button><button onClick={() => { setMenuOpen(false); go("hierarchy"); }}>Courses</button><button onClick={() => { setMenuOpen(false); scrollToPricing(); }}>Pricing</button><button onClick={() => { setMenuOpen(false); go("login"); }}>Sign in</button></nav>
           <div className="landing-browser-content">
             <div className="landing-hero-badge"><Brain size={13} /> Study smarter with RecappEdu <button onClick={scrollToFeatures}>See how <ArrowRight size={12} /></button></div>
             <h1>Turn your notes and past papers<br /><span>into exam-ready practice</span></h1>

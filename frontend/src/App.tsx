@@ -294,7 +294,7 @@ function App() {
       {route === "home" && <Home />}
       {route === "privacy" && <PrivacyPage backToSettings={authStatus === "authenticated"} />}
       {route === "terms" && <TermsPage backToSettings={authStatus === "authenticated"} />}
-      {route === "dashboard" && <Dashboard profile={profile} />}
+      {route === "dashboard" && <Dashboard />}
       {route === "login" && <AuthPage mode="login" onAuthenticated={signedIn} notice={authNotice} />}
       {route === "signup" && <AuthPage mode="signup" onAuthenticated={signedIn} />}
       {route === "forgot" && <ForgotPasswordPage />}

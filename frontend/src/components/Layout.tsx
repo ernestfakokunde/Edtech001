@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState, type ReactNode } from "react";
-import { ArrowUpRight, ClipboardList, Gift, History, LayoutDashboard, Library, LogOut, Mail, Menu, MessageCircle, PanelLeftClose, PanelLeftOpen, Settings2, ShieldCheck, Trophy, X } from "lucide-react";
+import { ArrowUpRight, ClipboardList, Gift, History, LayoutDashboard, Library, LogOut, Mail, Menu, MessageCircle, PanelLeftClose, PanelLeftOpen, Settings2, ShieldCheck, Trophy, X, Zap } from "lucide-react";
 import { BrandLogo } from "./BrandLogo";
 import type { Route } from "../types";
 import { resendVerificationEmail, type AuthProfile } from "../lib/api";
@@ -8,7 +8,7 @@ export function go(route: Route | string) {
   window.location.hash = route;
 }
 
-export type ProfileIdentity = Pick<AuthProfile, "displayName" | "username" | "email" | "tier" | "subscriptionPlan" | "premiumUntil" | "emailVerifiedAt"> | null | undefined;
+export type ProfileIdentity = Pick<AuthProfile, "displayName" | "username" | "email" | "tier" | "subscriptionPlan" | "premiumUntil" | "emailVerifiedAt" | "xp"> | null | undefined;
 
 function scrollToHomeSection(id: string) {
   document.getElementById(id)?.scrollIntoView({ behavior: "smooth", block: "start" });
@@ -45,7 +45,7 @@ function planLabel(profile: ProfileIdentity) {
 
 function pageTitle(route: Route) {
   const titles: Partial<Record<Route, string>> = {
-    dashboard: "Study desk",
+    dashboard: "Your study desk",
     hierarchy: "Browse courses",
     material: "Study material",
     learn: "Learn with AI",
@@ -431,21 +431,25 @@ export function UserShell({ route, sub, profile, isAdmin, onLogout, children }: 
       />
       <div className={`user-shell-content min-h-screen max-1020:ml-0 ${sidebarCollapsed ? "ml-[88px]" : "ml-[216px]"}`}>
         <header className="user-topbar sticky top-0 z-20 flex h-64 items-center gap-10 border-b border-line bg-white px-18 max-480:h-60 max-480:px-12">
-          <button className="hidden h-44 w-44 shrink-0 place-items-center rounded-10 border border-line bg-white text-muted max-1020:grid" aria-controls="user-sidebar" aria-expanded={open} aria-label="Open navigation" onClick={() => setOpen(true)}>
-            <Menu size={18} />
+          <button className="hidden h-44 w-44 shrink-0 place-items-center rounded-10 border border-line bg-white text-muted max-1020:grid" aria-controls="user-sidebar" aria-expanded={open} aria-label={open ? "Close navigation" : "Open navigation"} onClick={() => setOpen((value) => !value)}>
+            {open ? <X size={18} /> : <Menu size={18} />}
           </button>
-          <div className="ml-12 flex min-w-0 items-center gap-9">
+          <div className="ml-12 flex min-w-0 items-center gap-9 max-680:ml-0 max-680:flex-1 max-680:gap-8">
             {route === "dashboard" && <span className="grid size-32 shrink-0 place-items-center rounded-9 bg-pale text-brand"><LayoutDashboard size={16} /></span>}
             <div className="min-w-0">
               <strong className="block truncate text-13 font-semibold text-ink">{pageTitle(route)}</strong>
-              <small className="hidden text-10 text-muted max-680:block">Study smarter</small>
+              {route === "dashboard" && <small className="hidden text-10 text-muted max-680:block">Welcome back,</small>}
             </div>
           </div>
           <div className="ml-auto flex items-center gap-10">
+            {route === "dashboard" && profile?.xp !== undefined && <span className="hidden min-h-32 items-center gap-5 rounded-full bg-pale px-10 text-10 font-bold text-brand max-680:inline-flex" role="img" aria-label={`${profile.xp} experience points`}>
+              <Zap size={13} aria-hidden="true" />
+              {profile.xp.toLocaleString()}
+            </span>}
             <div className="relative" ref={profileMenuRef}>
               <button className="flex min-h-44 items-center gap-8 rounded-10 px-4 py-4 hover:bg-pale" aria-label="Open profile menu" aria-expanded={profileMenuOpen} onClick={() => setProfileMenuOpen((value) => !value)}>
                 <span className="grid h-32 w-32 shrink-0 place-items-center rounded-half bg-pale text-11 font-bold text-brand">{initialsOf(profile)}</span>
-                <span className="hidden max-w-130 text-left max-860:block"><strong className="block truncate text-11 font-semibold text-ink">{displayNameOf(profile)}</strong><small className="block truncate text-10 text-muted">{planLabel(profile)}</small></span>
+                <span className="user-topbar-profile-copy hidden max-w-130 text-left max-860:block"><strong className="block truncate text-11 font-semibold text-ink">{displayNameOf(profile)}</strong><small className="block truncate text-10 text-muted">{planLabel(profile)}</small></span>
               </button>
               {profileMenuOpen && <div className="absolute right-0 top-42 z-50 w-220 rounded-12 border border-line bg-white p-8 shadow-card">
                 <div className="border-b border-line px-8 pb-8"><strong className="block truncate text-12 text-ink">{displayNameOf(profile)}</strong><small className="block truncate text-10 text-muted">{profile?.email ?? "Signed in"}</small><span className={`mt-5 inline-flex shrink-0 items-center gap-6 whitespace-nowrap rounded-full border border-ghost-border bg-pale px-12 py-5 text-11 font-bold tracking-[.02em] text-brand ${planLabel(profile) === "Free" ? "" : "border-amber-300 bg-gradient-to-br from-amber-100 to-amber-200 text-amber-800 shadow-[0_2px_6px_rgba(180,83,9,.15)]"}`}>{planLabel(profile)}</span></div>

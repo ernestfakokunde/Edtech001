@@ -7,7 +7,6 @@ import {
   History,
   Layers3,
   Plus,
-  Crown,
   Search,
   Trophy,
   X,
@@ -16,11 +15,11 @@ import {
 import { useEffect, useRef, useState } from "react";
 import { go } from "../components/Layout";
 import { TabOverload } from "../components/TabOverload";
-import { addMyCourse, errorMessage, getGenerationQuota, getMyCourses, getMyXp, type AuthProfile, type GenerationQuota, type MySchool } from "../lib/api";
+import { addMyCourse, errorMessage, getGenerationQuota, getMyCourses, type GenerationQuota, type MySchool } from "../lib/api";
 import { getQuizStats } from "../lib/results";
 
 /* Student study desk. */
-export function Dashboard({ profile }: { profile: AuthProfile | null }) {
+export function Dashboard() {
   const searchRef = useRef<HTMLInputElement>(null);
   const [dashboardSearch, setDashboardSearch] = useState("");
   const [stats] = useState(getQuizStats);
@@ -31,8 +30,6 @@ export function Dashboard({ profile }: { profile: AuthProfile | null }) {
   const [courseMessage, setCourseMessage] = useState("");
   const [courseError, setCourseError] = useState("");
   const [savingCourse, setSavingCourse] = useState(false);
-  const [activePro, setActivePro] = useState(() => isProActive(profile?.subscriptionPlan, profile?.tier, profile?.premiumUntil));
-  const [planLoading, setPlanLoading] = useState(!profile);
   const [quota, setQuota] = useState<GenerationQuota | null>(null);
   const [quotaLoading, setQuotaLoading] = useState(true);
   const [coursesLoading, setCoursesLoading] = useState(true);
@@ -54,7 +51,6 @@ export function Dashboard({ profile }: { profile: AuthProfile | null }) {
       .then((result) => { setSchool(result.school); setCourses(result.courses); })
       .catch(() => { /* the courses card falls back to its empty state */ })
       .finally(() => setCoursesLoading(false));
-    getMyXp().then((account) => setActivePro(isProActive(profile?.subscriptionPlan, account.tier, account.premiumUntil))).catch(() => undefined).finally(() => setPlanLoading(false));
     getGenerationQuota().then(setQuota).catch(() => undefined).finally(() => setQuotaLoading(false));
   }, []);
 
@@ -102,14 +98,14 @@ export function Dashboard({ profile }: { profile: AuthProfile | null }) {
         <Metric icon={<Check size={15} />} value={stats.attempts ? `${stats.average}%` : "—"} label="Avg. quiz score" tone="green" />
       </div></section>
       {firstPractice && (
-        <section className="dashboard-first-practice mb-24 grid grid-cols-[minmax(0,1fr)_minmax(240px,.72fr)] items-center gap-24 overflow-hidden rounded-20 border border-[#e5dcf4] bg-[linear-gradient(135deg,#f8f5fcaa,#eee8fa66)] px-[clamp(22px,3vw,38px)] py-24 shadow-[0_18px_38px_#6d4cc214] max-760:grid-cols-1 max-760:rounded-20 max-760:px-20 max-760:py-22">
-          <div className="max-w-[560px] text-ink [&_.eyebrow]:mb-9 [&_.eyebrow]:text-brand [&_h2]:mb-8 [&_h2]:text-[clamp(23px,3vw,30px)] [&>p:not(.eyebrow)]:m-0 [&>p:not(.eyebrow)]:max-w-[500px] [&>p:not(.eyebrow)]:text-13 [&>p:not(.eyebrow)]:leading-160 [&>p:not(.eyebrow)]:text-muted">
+        <section className="dashboard-first-practice mb-24 grid grid-cols-[minmax(0,1fr)_minmax(240px,.72fr)] items-center gap-24 overflow-hidden rounded-20 border border-[#e5dcf4] bg-[linear-gradient(135deg,#f8f5fcaa,#eee8fa66)] px-[clamp(22px,3vw,38px)] py-24 shadow-[0_18px_38px_#6d4cc214] max-760:grid-cols-1 max-760:rounded-20 max-760:px-20 max-760:py-18">
+          <div className="dashboard-first-practice-copy max-w-[560px] text-ink [&_.eyebrow]:mb-9 [&_.eyebrow]:text-brand [&_h2]:mb-8 [&_h2]:text-[clamp(23px,3vw,30px)] [&>p:not(.eyebrow)]:m-0 [&>p:not(.eyebrow)]:max-w-[500px] [&>p:not(.eyebrow)]:text-13 [&>p:not(.eyebrow)]:leading-160 [&>p:not(.eyebrow)]:text-muted">
             <p className="eyebrow mb-17 flex items-center gap-8 text-10 font-bold uppercase tracking-[.13em] text-brand"><BookOpen size={14} /> Your study desk</p>
             <h2>Turn your notes into practice</h2>
             <p>Upload a course PDF to make flashcards or a quiz you can take right away.</p>
-            <div className="mt-16 flex flex-wrap gap-9">
+            <div className="dashboard-first-practice-actions mt-16 flex flex-wrap gap-9">
               <button className="primary-button inline-flex min-h-40 items-center justify-center gap-7 rounded-9 bg-brand px-14 text-12 font-bold text-white shadow-[0_8px_18px_#6d4cc226]" onClick={() => go("generate")}>Create practice <ArrowRight size={16} /></button>
-              <button className="secondary-button inline-flex min-h-40 items-center justify-center rounded-9 border border-[#d5c9eb] bg-white/75 px-14 text-12 font-bold text-brand" onClick={() => go("hierarchy")}>Browse course library</button>
+              <button className="secondary-button inline-flex min-h-40 items-center justify-center rounded-9 border border-[#d5c9eb] bg-white/75 px-14 text-12 font-bold text-brand" onClick={() => go("hierarchy")}>Browse courses</button>
             </div>
           </div>
           <TabOverload className="mx-auto w-full max-w-[300px] max-760:hidden" label="Illustration of several open study tabs" />
@@ -126,12 +122,6 @@ export function Dashboard({ profile }: { profile: AuthProfile | null }) {
       </section>}
 
 
-      {!activePro && !planLoading && <section className="order-last mt-18 flex items-center gap-17 rounded-18 border border-[#e5dcf4] bg-[linear-gradient(110deg,#f6f1fc,#fbfaff_70%)] px-22 py-20 shadow-[0_10px_28px_#6d4cc20c] max-[640px]:flex-wrap max-[640px]:items-start [&>.primary-button]:shrink-0 max-[640px]:[&>.primary-button]:w-full">
-        <div className="grid size-44 shrink-0 place-items-center rounded-14 bg-brand text-white"><Crown size={20} /></div>
-        <div className="flex-1 max-[640px]:min-w-[calc(100%-65px)] [&_.eyebrow]:mb-4 [&_.eyebrow]:text-10 [&_.eyebrow]:font-extrabold [&_.eyebrow]:uppercase [&_.eyebrow]:tracking-[.08em] [&_h2]:m-0 [&_h2]:font-grotesk [&_h2]:text-18 [&_h2]:font-bold [&_h2]:text-ink [&_p]:mb-0 [&_p]:mt-4 [&_p]:text-12 [&_p]:text-ink/75"><span className="eyebrow mb-17 flex items-center gap-8 text-10 font-bold uppercase tracking-[.13em] text-brand">RecappEdu Pro</span><h2>Practice without limits</h2><p>Get 100 AI credits monthly with Basic: ₦499 for month one, then ₦999/month.</p></div>
-        <button className="primary-button inline-flex min-h-40 max-w-full items-center justify-center gap-7 whitespace-normal rounded-9 bg-[#2563eb] px-14 text-12 font-bold leading-[1.25] text-white shadow-[0_7px_18px_rgba(37,99,235,.14)] transition-[transform,background,box-shadow] duration-200 hover:-translate-y-2 hover:bg-[#1d4ed8] hover:shadow-[0_10px_22px_rgba(37,99,235,.19)]" onClick={() => go("profile")}>Choose a plan <ArrowRight size={16} /></button>
-      </section>}
-      {planLoading && <section className="order-last mt-18 flex items-center gap-17 rounded-18 border border-line bg-white px-22 py-20" aria-busy="true"><span className="sr-only" role="status">Loading your plan status</span><span className="app-loading-skeleton size-44 rounded-14" /><span className="app-loading-skeleton h-12 w-[240px] max-w-[65%]" /></section>}
       {quotaLoading ? <section className="mb-24 flex items-center gap-10 rounded-11 border border-line bg-white px-13 py-13" aria-busy="true"><span className="sr-only" role="status">Loading AI credits</span><span className="app-loading-skeleton size-14 rounded-full" /><span className="app-loading-skeleton h-11 w-220 max-w-[70%]" /></section> : quota && quota.limit !== null && <section className={`mt-0 mb-24 flex flex-wrap items-center gap-8 rounded-11 border border-[#e5dcf4] bg-[#faf8fe] px-13 py-11 text-11 text-brand [&>span]:min-w-0 [&>span]:flex-[1_1_240px] [&>span]:leading-[1.5] [&>button]:ml-auto [&>button]:flex-none [&>button]:cursor-pointer [&>button]:rounded-8 [&>button]:border-0 [&>button]:px-12 [&>button]:py-7 [&>button]:text-11 [&>button]:font-bold [&>button]:text-white ${quota.remaining === 0 ? "border-amber-200 bg-amber-50 text-warning" : ""}`}>
         <Zap size={14} />
         <span><strong>{quotaPlanName(quota.tier)} plan:</strong> {quota.remaining} of {quota.limit} AI credits left this month{quota.resetsAt ? ` · resets ${new Date(quota.resetsAt).toLocaleDateString()}` : ""}.</span>
@@ -188,13 +178,6 @@ function quotaPlanName(tier: string) {
   const names: Record<string, string> = { FREE: "Free", BASIC: "Basic", STUDENT_PLUS: "Student Plus", PREMIUM: "Premium" };
   return names[tier] ?? tier.replace(/_/g, " ").toLowerCase().replace(/\b\w/g, (letter) => letter.toUpperCase());
 }
-
-function isProActive(plan?: "FREE" | "BASIC" | "STUDENT_PLUS" | "PREMIUM", tier?: "FREE" | "PREMIUM", premiumUntil?: string | null) {
-  const until = premiumUntil ? new Date(premiumUntil).getTime() : null;
-  if (plan && plan !== "FREE" && until && until > Date.now()) return true;
-  return tier === "PREMIUM" && (!until || until > Date.now());
-}
-
 
 function QuickAction({ icon, title, detail, onClick }: { icon: React.ReactNode; title: string; detail: string; onClick: () => void }) {
   return (

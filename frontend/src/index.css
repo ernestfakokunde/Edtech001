@@ -1377,6 +1377,9 @@ html, body, #root { min-height: 100%; background: var(--theme-wash); color: var(
 @media (max-width: 1020px) {
   .user-sidebar { width: min(216px, calc(100vw - 48px)); }
 }
+@media (max-width: 680px) {
+  .user-topbar-profile-copy { display: none; }
+}
 
 /* Practice setup: clarify the selected source and make set length feel like a
    deliberate, responsive choice rather than a row of generic buttons. */
@@ -2109,14 +2112,17 @@ body,
 .question-paper-list { display: grid; gap: 12px; margin: 0; padding: 0; list-style: none; }
 .learn-session-context { display: flex; min-height: 50px; align-items: center; justify-content: space-between; gap: 12px; border-bottom: 1px solid color-mix(in srgb, var(--theme-line) 78%, transparent); padding: 6px 2px; }
 @media (max-width: 760px) {
-  .learn-session-context { align-items: stretch; flex-direction: column; gap: 8px; padding: 10px 2px; }
-  .learn-session-context > div:first-child { width: 100%; align-items: flex-start; }
-  .learn-session-context > div:first-child > div { flex: 1; white-space: normal; }
-  .learn-session-context > div:first-child strong { overflow: visible; white-space: normal; overflow-wrap: anywhere; line-height: 1.35; }
-  .learn-session-context > div:last-child { width: 100%; justify-content: space-between; }
+  .learn-session-context { min-height: 44px; align-items: center; gap: 7px; padding: 5px 0; }
+  .learn-session-context > div:first-child { min-width: 0; flex: 1; align-items: center; }
+  .learn-session-context > div:first-child > div { flex: 1; }
+  .learn-session-context > div:first-child strong { overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
+  .learn-session-actions { flex: 0 0 auto; gap: 5px; }
+  .learn-session-actions > span { padding: 6px 8px; font-size: 10px; white-space: nowrap; }
+  .learn-session-new-chat { min-height: 34px; padding: 0 8px; }
   .learn-chat-transcript { padding-top: 14px !important; padding-bottom: 24px !important; }
   .learn-history-mobile { position: relative; top: auto; z-index: auto; flex: 0 0 auto; }
   .learn-chat-composer { margin-bottom: 4px; padding-bottom: max(6px, env(safe-area-inset-bottom)); }
+  .learn-chat-disclaimer { margin: 0 0 8px; font-size: 10px; line-height: 1.4; }
 }
 .learn-history { padding-inline: 14px 12px; }
 .learn-history-toggle { display: grid; width: 28px; height: 30px; flex: 0 0 auto; place-items: center; border: 1px solid transparent; border-radius: 8px; background: transparent; color: var(--theme-muted); transition: border-color 150ms ease, background 150ms ease, color 150ms ease; }
@@ -3141,7 +3147,15 @@ body:has(.learn-chat-page) { overflow: hidden; }
 @media (max-width: 760px) {
   .learn-chat-start { padding-inline: 8px; }
   .learn-chat-start h1 { font-size: clamp(28px, 7vw, 38px); }
-  .learn-mode-switcher > button { flex: 1 1 calc(50% - 6px); }
+  .learn-mode-switcher { overflow-x: auto; flex-wrap: nowrap; gap: 6px; margin-bottom: 8px; padding: 2px 1px 5px; scrollbar-width: none; -ms-overflow-style: none; }
+  .learn-mode-switcher::-webkit-scrollbar { display: none; }
+  .learn-mode-switcher > button { min-height: 34px; flex: 0 0 auto; gap: 6px; padding: 6px 10px; font-size: 11px; white-space: nowrap; }
+  .learn-mode-switcher > button svg { width: 13px; height: 13px; }
+}
+.learn-session-new-chat > span { display: inline; }
+@media (max-width: 390px) {
+  .learn-session-new-chat > span { display: none; }
+  .learn-session-new-chat { width: 34px; justify-content: center; padding: 0; }
 }
 .learn-answer-content { display: grid; gap: 13px; }
 .learn-answer-content p,
@@ -3193,6 +3207,8 @@ body:has(.learn-chat-page) { overflow: hidden; }
 .landing-download { border-color: #7950df; background: linear-gradient(135deg, #9265f3, #6734d4); color: #fff; box-shadow: 0 7px 18px #7850d532; }
 .landing-contact:hover, .landing-download:hover { transform: translateY(-2px); box-shadow: 0 9px 20px #5d43a21c; }
 .landing-mobile-menu, .landing-mobile-nav { display: none; }
+.landing-mobile-nav[hidden] { display: none; }
+.landing-site-nav .landing-mobile-start { display: none; }
 .landing-browser-content { position: relative; display: flex; min-height: 0; flex: 1; flex-direction: column; align-items: center; overflow: hidden; background-color: #fff; background-image: linear-gradient(#eeeaf633 1px, transparent 1px), linear-gradient(90deg, #eeeaf633 1px, transparent 1px), radial-gradient(ellipse at 50% 53%, #e8d9ff88, transparent 44%), radial-gradient(ellipse at 50% 80%, #d1ecff99, transparent 39%), radial-gradient(ellipse at 67% 52%, #ffe3ed88, transparent 30%); background-size: 28px 28px, 28px 28px, auto, auto, auto; padding: 38px 24px 0; text-align: center; }
 .landing-hero-badge { display: inline-flex; min-height: 30px; align-items: center; gap: 7px; border: 1px solid #f0e3a5; border-radius: 999px; background: linear-gradient(90deg, #fff4bd, #ffe597); padding: 0 7px 0 12px; color: #302b26; font-size: 10px; font-weight: 650; box-shadow: 0 3px 10px #e4cc7550; }
 .landing-hero-badge > svg { color: #8f65dd; }
@@ -3255,9 +3271,10 @@ body:has(.learn-chat-page) { overflow: hidden; }
   :root[data-theme] .landing-refresh .landing-scene { padding: 12px 8px; }
   .landing-browser-window { height: calc(100svh - 24px); min-height: 640px; border-radius: 20px; }
   .landing-browser-chrome { height: 36px; flex-basis: 36px; grid-template-columns: auto 18px 15px 15px 18px minmax(50px, 1fr) 22px 10px; gap: 6px; padding: 0 10px; }
-  .landing-site-nav { min-height: 58px; flex-basis: 58px; grid-template-columns: 1fr auto; padding: 0 16px; }
+  .landing-site-nav { min-height: 58px; flex-basis: 58px; grid-template-columns: 1fr auto auto; gap: 8px; padding: 0 12px; }
   .landing-site-nav > nav, .landing-nav-actions { display: none; }
-  .landing-mobile-menu { display: grid; width: 36px; height: 36px; place-items: center; border: 1px solid #ece8f1; border-radius: 10px; background: #fff; color: #322b41; font-size: 22px; }
+  .landing-site-nav .landing-mobile-start { display: inline-flex; min-height: 36px; padding: 0 12px; font-size: 11px; }
+  .landing-mobile-menu { display: grid; width: 36px; height: 36px; place-items: center; border: 1px solid #ece8f1; border-radius: 10px; background: #fff; color: #322b41; }
   .landing-mobile-nav { z-index: 3; display: grid; gap: 4px; border-bottom: 1px solid #eceaf1; background: #fff; padding: 10px 18px; }
   .landing-mobile-nav button { text-align: left; }
   .landing-browser-content { padding: 29px 14px 0; }
@@ -3508,6 +3525,17 @@ body:has(.learn-chat-page) { overflow: hidden; }
 @keyframes dashboard-rise { from { opacity: 0; translate: 0 6px; } to { opacity: 1; translate: 0 0; } }
 @media (max-width: 760px) {
   .dashboard-colorful .dashboard-first-practice .ui-to { display: none; }
+}
+@media (max-width: 760px) {
+  .dashboard-first-practice-copy { width: 100%; }
+  .dashboard-first-practice-copy h2 { max-width: 16ch; margin-bottom: 9px; font-size: clamp(26px, 7vw, 30px); line-height: 1.08; letter-spacing: -.04em; }
+  .dashboard-first-practice-copy > p:not(.eyebrow) { max-width: 34ch; }
+  .dashboard-first-practice-actions { margin-top: 14px; gap: 8px; }
+  .dashboard-first-practice-actions > button { min-height: 38px; padding-inline: 11px; font-size: 11px; white-space: nowrap; }
+}
+@media (max-width: 360px) {
+  .dashboard-first-practice-actions { flex-direction: column; }
+  .dashboard-first-practice-actions > button { width: 100%; }
 }
 @media (prefers-reduced-motion: reduce) {
   .dashboard-colorful *, .dashboard-colorful *::before, .dashboard-colorful *::after { animation-duration: .01ms !important; animation-iteration-count: 1 !important; scroll-behavior: auto !important; }
