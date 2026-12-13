@@ -1,8 +1,9 @@
 import { useEffect, useState, type ReactNode } from "react";
-import { BookOpen, ChevronRight, Crown, GraduationCap, Plus, Save, ShieldCheck, Trash2, UserRound } from "lucide-react";
+import { BookOpen, ChevronRight, Crown, GraduationCap, LogOut, MessageSquareText, Plus, Save, ShieldCheck, Trash2, UserRound } from "lucide-react";
 import { PageFrame, displayNameOf, go, initialsOf } from "../components/Layout";
+import { ConfirmDialog } from "../components/ConfirmDialog";
 import {
-  addMyCourse, deleteAccount, errorMessage, getCurrentProfile, getMyCourses, removeMyCourse, saveMySchool, updateProfile, type AuthProfile, getPaymentStatus, startPlanCheckout,
+  addMyCourse, clearLearnChats, deleteAccount, errorMessage, getCurrentProfile, getMyCourses, removeMyCourse, saveMySchool, updateProfile, type AuthProfile, getPaymentStatus, startPlanCheckout,
 } from "../lib/api";
 import type { MySchool, SavedCourse } from "../lib/api";
 
@@ -28,7 +29,7 @@ function SectionCard({ icon, eyebrow, title, description, children, className = 
   );
 }
 
-export function ProfilePage({ profile: initialProfile = null }: { profile?: AuthProfile | null }) {
+export function ProfilePage({ profile: initialProfile = null, onLogout }: { profile?: AuthProfile | null; onLogout: () => void }) {
   const [profile, setProfile] = useState(() => ({
     displayName: initialProfile?.displayName ?? "",
     username: initialProfile?.username ?? "",
@@ -43,6 +44,11 @@ export function ProfilePage({ profile: initialProfile = null }: { profile?: Auth
   const [courseForm, setCourseForm] = useState({ code: "", title: "" });
   const [deleteConfirm, setDeleteConfirm] = useState("");
   const [deleting, setDeleting] = useState(false);
+  const [deleteAccountOpen, setDeleteAccountOpen] = useState(false);
+  const [courseToRemove, setCourseToRemove] = useState<SavedCourse | null>(null);
+  const [removingCourse, setRemovingCourse] = useState(false);
+  const [clearHistoryOpen, setClearHistoryOpen] = useState(false);
+  const [clearingHistory, setClearingHistory] = useState(false);
   const [message, setMessage] = useState("");
   const [error, setError] = useState("");
   const [proBusy, setProBusy] = useState(false);
@@ -114,26 +120,51 @@ export function ProfilePage({ profile: initialProfile = null }: { profile?: Auth
   }
 
   async function removeCourse(courseId: string) {
+    setRemovingCourse(true);
+    setError("");
     try {
       await removeMyCourse(courseId);
       setCourses((current) => current.filter((item) => item.id !== courseId));
       reportSuccess("Course removed from your list.");
     } catch (reason) { setError(errorMessage(reason, "Could not remove the course.")); }
+    finally { setRemovingCourse(false); setCourseToRemove(null); }
   }
 
-  async function confirmDeletion() {
+  function confirmDeletion() {
     if (deleteConfirm.trim().toLowerCase() !== "delete") { setError("Type the word “delete” to confirm."); return; }
+    setError("");
+    setDeleteAccountOpen(true);
+  }
+
+  async function performAccountDeletion() {
     setDeleting(true);
     try { await deleteAccount(deleteConfirm); window.location.hash = "home"; }
-    catch (reason) { setError(errorMessage(reason, "Could not delete your account.")); setDeleting(false); }
+    catch (reason) { setError(errorMessage(reason, "Could not delete your account.")); setDeleteAccountOpen(false); }
+    finally { setDeleting(false); }
+  }
+
+  async function clearChatHistory() {
+    setClearingHistory(true);
+    setError("");
+    try {
+      const { deletedCount } = await clearLearnChats();
+      setClearHistoryOpen(false);
+      reportSuccess(deletedCount
+        ? `Cleared ${deletedCount} ${deletedCount === 1 ? "chat" : "chats"} and their attached study content.`
+        : "There was no saved chat history to clear.");
+    } catch (reason) {
+      setClearHistoryOpen(false);
+      setError(errorMessage(reason, "Could not clear chat history."));
+    } finally { setClearingHistory(false); }
   }
 
   const activePlan = isPaidActive(profile.subscriptionPlan, profile.tier, profile.premiumUntil);
   const name = displayNameOf(profile);
 
   return (
-    <PageFrame eyebrow="Account" title="Your profile" subtitle="Keep your account, study context, and plan in one place." back="dashboard">
-      <div className="profile-page w-full max-w-[1020px]">
+    <>
+    <PageFrame eyebrow="Account" title="Settings" subtitle="Manage your profile, study workspace, plan, and privacy in one place." back="dashboard">
+      <div className="profile-page settings-page w-full max-w-[1020px]">
         <section className="profile-identity" aria-busy={profileLoading}>
           {profileLoading ? <>
             <span className="app-loading-skeleton shrink-0" style={{ width: 52, height: 52, borderRadius: 18 }} />
@@ -156,8 +187,8 @@ export function ProfilePage({ profile: initialProfile = null }: { profile?: Auth
           {([
             ["personal", "Personal"],
             ["school", "School & courses"],
-            ["plans", "Plans"],
-            ["account", "Account"],
+            ["plans", "Plans & billing"],
+            ["account", "Privacy & data"],
           ] as [ProfileTab, string][]).map(([key, label]) => (
             <button key={key} className={tab === key ? "active" : ""} onClick={() => setTab(key)}>{label}</button>
           ))}
@@ -194,7 +225,7 @@ export function ProfilePage({ profile: initialProfile = null }: { profile?: Auth
             <SectionCard icon={<BookOpen size={18} />} eyebrow={schoolLoading ? "Loading courses…" : `${courses.length} of ${MAX_SAVED_COURSES}`} title="Saved courses" description="Quick access to the courses you study most.">
               {schoolLoading ? <div className="app-loading-stack" aria-busy="true"><span className="sr-only" role="status">Loading your saved courses</span><span className="app-loading-skeleton h-44 w-full rounded-10" /><span className="app-loading-skeleton h-44 w-full rounded-10" /></div> : <>
                 <div className="profile-add-course"><input className={inputClass} value={courseForm.code} onChange={(event) => setCourseForm({ ...courseForm, code: event.target.value })} placeholder="Course code" /><input className={inputClass} value={courseForm.title} onChange={(event) => setCourseForm({ ...courseForm, title: event.target.value })} placeholder="Course title" /><button className={buttonClass} onClick={() => void addCourse()} disabled={courses.length >= MAX_SAVED_COURSES}><Plus size={15} /> Add</button></div>
-                {courses.length > 0 ? <ul className="profile-course-list">{courses.map((course) => <li key={course.id}><span><strong>{course.code}</strong><small>{course.title}</small></span><button aria-label={`Remove ${course.code}`} onClick={() => void removeCourse(course.id)}><Trash2 size={15} /></button></li>)}</ul> : <p className="profile-empty">No saved courses yet.</p>}
+                {courses.length > 0 ? <ul className="profile-course-list">{courses.map((course) => <li key={course.id}><span><strong>{course.code}</strong><small>{course.title}</small></span><button aria-label={`Remove ${course.code}`} onClick={() => setCourseToRemove(course)}><Trash2 size={15} /></button></li>)}</ul> : <p className="profile-empty">No saved courses yet.</p>}
               </>}
             </SectionCard>
           </div>
@@ -214,16 +245,54 @@ export function ProfilePage({ profile: initialProfile = null }: { profile?: Auth
 
         {tab === "account" && (
           <div className="profile-content-grid">
+            <SectionCard icon={<MessageSquareText size={18} />} eyebrow="Study data" title="Clear chat history" description="Remove every saved Learn with AI chat and its attached notes, messages, and lesson content.">
+              <p className="settings-data-note">Saved practice sets in My quizzes are kept.</p>
+              <div className="profile-card-actions"><button type="button" className="settings-action-button settings-action-danger" disabled={clearingHistory} onClick={() => setClearHistoryOpen(true)}><Trash2 size={15} /> Clear all chat history</button></div>
+            </SectionCard>
+            <SectionCard icon={<LogOut size={18} />} eyebrow="This device" title="Sign out" description="End your RecappEdu session on this device. Your saved study data stays on your account.">
+              <div className="profile-card-actions"><button type="button" className="settings-action-button" onClick={onLogout}><LogOut size={15} /> Sign out</button></div>
+            </SectionCard>
             <SectionCard icon={<ShieldCheck size={18} />} eyebrow="Your information" title="Privacy and terms" description="Read how your account and study materials are handled.">
-              <div className="profile-card-actions"><button className="secondary-button" onClick={() => go("privacy")}>Privacy policy</button><button className="secondary-button" onClick={() => go("terms")}>Terms of use</button></div>
+              <div className="profile-card-actions">
+                <button type="button" className="settings-action-button settings-action-quiet" onClick={() => go("privacy")}>Privacy policy <ChevronRight size={15} /></button>
+                <button type="button" className="settings-action-button settings-action-quiet" onClick={() => go("terms")}>Terms of use <ChevronRight size={15} /></button>
+              </div>
             </SectionCard>
             <SectionCard icon={<Trash2 size={18} />} eyebrow="Irreversible" title="Delete account" description="This removes your profile and associated personal data.">
-              <div className="profile-delete-row"><input className={inputClass} value={deleteConfirm} onChange={(event) => setDeleteConfirm(event.target.value)} placeholder='Type "delete" to confirm' /><button className="profile-danger-button" disabled={deleting} onClick={() => void confirmDeletion()}>{deleting ? "Deleting…" : "Delete account"}</button></div>
+              <div className="profile-delete-row"><input className={inputClass} value={deleteConfirm} onChange={(event) => setDeleteConfirm(event.target.value)} placeholder='Type "delete" to confirm' aria-label='Type "delete" to enable account deletion' /><button type="button" className="settings-action-button settings-action-danger" disabled={deleting || deleteConfirm.trim().toLowerCase() !== "delete"} onClick={confirmDeletion}><Trash2 size={15} /> {deleting ? "Deleting…" : "Delete account"}</button></div>
             </SectionCard>
           </div>
         )}
       </div>
     </PageFrame>
+    {courseToRemove && <ConfirmDialog
+      title={`Remove ${courseToRemove.code}?`}
+      description="This removes the course from your saved list. It does not delete shared course materials."
+      confirmLabel="Remove course"
+      busy={removingCourse}
+      busyLabel="Removing…"
+      onCancel={() => setCourseToRemove(null)}
+      onConfirm={() => void removeCourse(courseToRemove.id)}
+    />}
+    {clearHistoryOpen && <ConfirmDialog
+      title="Clear all chat history?"
+      description="This permanently deletes all saved Learn with AI conversations, their messages, attached study material, and lesson content. You cannot undo this."
+      confirmLabel="Clear chat history"
+      busy={clearingHistory}
+      busyLabel="Clearing…"
+      onCancel={() => setClearHistoryOpen(false)}
+      onConfirm={() => void clearChatHistory()}
+    />}
+    {deleteAccountOpen && <ConfirmDialog
+      title="Delete your account?"
+      description="Your RecappEdu account and associated personal data will be permanently deleted. This cannot be undone."
+      confirmLabel="Delete account"
+      busy={deleting}
+      busyLabel="Deleting…"
+      onCancel={() => setDeleteAccountOpen(false)}
+      onConfirm={() => void performAccountDeletion()}
+    />}
+    </>
   );
 }
 

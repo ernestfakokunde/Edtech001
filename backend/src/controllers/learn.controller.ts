@@ -88,6 +88,12 @@ export async function getLearnChat(request: Request, response: Response) {
   } })
 }
 
+export async function clearLearnChats(request: Request, response: Response) {
+  const { profile } = request as AuthenticatedRequest
+  const deleted = await prisma.learnChat.deleteMany({ where: { profileId: profile.id } })
+  response.json({ deletedCount: deleted.count })
+}
+
 function uploadFile(request: Request) {
   return (request as AuthenticatedRequest & { file?: Express.Multer.File }).file
 }

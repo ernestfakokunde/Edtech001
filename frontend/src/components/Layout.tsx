@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState, type ReactNode } from "react";
-import { ArrowUpRight, BookOpen, Gift, History, LayoutDashboard, LogOut, Mail, Menu, MessageCircle, PanelLeftClose, PanelLeftOpen, ShieldCheck, Trophy, UserRound, X } from "lucide-react";
+import { ArrowUpRight, ClipboardList, Gift, History, LayoutDashboard, Library, LogOut, Mail, Menu, MessageCircle, PanelLeftClose, PanelLeftOpen, Settings2, ShieldCheck, Trophy, X } from "lucide-react";
 import { BrandLogo } from "./BrandLogo";
 import type { Route } from "../types";
 import { resendVerificationEmail, type AuthProfile } from "../lib/api";
@@ -59,7 +59,7 @@ function pageTitle(route: Route) {
     history: "My quizzes",
     rewards: "Rewards",
     leaderboard: "Leaderboard",
-    profile: "My profile",
+    profile: "Settings",
     privacy: "Privacy policy",
     terms: "Terms of use",
   };
@@ -214,14 +214,13 @@ type UserNavItem = { key: string; hash: string; label: string; icon: ReactNode; 
 
 const USER_NAV: UserNavItem[] = [
   { key: "dashboard", hash: "dashboard", label: "Study desk", icon: <LayoutDashboard size={16} />, group: "Study" },
-  { key: "hierarchy", hash: "hierarchy", label: "Course repository", icon: <BookOpen size={16} />, group: "Study" },
+  { key: "hierarchy", hash: "hierarchy", label: "Course repository", icon: <Library size={16} />, group: "Study" },
   { key: "learn", hash: "learn", label: "Learn with AI", icon: <MessageCircle size={16} />, group: "Study" },
-  { key: "theory-ai", hash: "theory-ai", label: "Theory mode", icon: <BookOpen size={16} />, group: "Study" },
-  { key: "generate", hash: "generate", label: "Practice sets", icon: <BookOpen size={16} />, group: "Study" },
+  { key: "generate", hash: "generate", label: "Practice sets", icon: <ClipboardList size={16} />, group: "Study" },
   { key: "history", hash: "history", label: "My quizzes", icon: <History size={16} />, group: "Study" },
   { key: "rewards", hash: "rewards", label: "Rewards", icon: <Gift size={16} />, group: "Account" },
   { key: "leaderboard", hash: "leaderboard", label: "Leaderboard", icon: <Trophy size={16} />, group: "Account" },
-  { key: "profile", hash: "profile", label: "Profile settings", icon: <UserRound size={16} />, group: "Account" },
+  { key: "profile", hash: "profile", label: "Settings", icon: <Settings2 size={16} />, group: "Account" },
   { key: "admin", hash: "admin", label: "Admin board", icon: <ShieldCheck size={16} />, group: "Account", adminOnly: true },
 ];
 
@@ -294,10 +293,10 @@ function UserSidebar({ route, sub, profile, isAdmin, open, collapsed, onToggleCo
       </nav>
 
       <div className="user-sidebar-footer grid gap-5 border-t border-line p-10">
-        <button className="user-sidebar-profile" aria-label="Profile settings" title="Profile settings" onClick={() => { go("profile"); onClose(); }}>
+        <button className="user-sidebar-profile" aria-label="Settings" title="Settings" onClick={() => { go("profile"); onClose(); }}>
           <span className="user-sidebar-avatar">{initialsOf(profile)}</span>
           <span className="min-w-0 flex-1"><strong>{displayNameOf(profile)}</strong><small>{planLabel(profile)}</small></span>
-          <UserRound size={14} />
+          <Settings2 size={14} />
         </button>
         <button className="user-sidebar-signout min-h-44" aria-label="Sign out" title="Sign out" onClick={onLogout}>
           <LogOut size={15} /><span>Sign out</span>
@@ -450,7 +449,7 @@ export function UserShell({ route, sub, profile, isAdmin, onLogout, children }: 
               </button>
               {profileMenuOpen && <div className="absolute right-0 top-42 z-50 w-220 rounded-12 border border-line bg-white p-8 shadow-card">
                 <div className="border-b border-line px-8 pb-8"><strong className="block truncate text-12 text-ink">{displayNameOf(profile)}</strong><small className="block truncate text-10 text-muted">{profile?.email ?? "Signed in"}</small><span className={`mt-5 inline-flex shrink-0 items-center gap-6 whitespace-nowrap rounded-full border border-ghost-border bg-pale px-12 py-5 text-11 font-bold tracking-[.02em] text-brand ${planLabel(profile) === "Free" ? "" : "border-amber-300 bg-gradient-to-br from-amber-100 to-amber-200 text-amber-800 shadow-[0_2px_6px_rgba(180,83,9,.15)]"}`}>{planLabel(profile)}</span></div>
-                <button className="flex w-full items-center gap-8 rounded-8 px-8 py-9 text-left text-11 text-muted hover:bg-pale hover:text-ink" onClick={() => { setProfileMenuOpen(false); go("profile"); }}><UserRound size={14} /> Profile settings</button>
+                <button className="flex w-full items-center gap-8 rounded-8 px-8 py-9 text-left text-11 text-muted hover:bg-pale hover:text-ink" onClick={() => { setProfileMenuOpen(false); go("profile"); }}><Settings2 size={14} /> Settings</button>
                 <button className="flex w-full items-center gap-8 rounded-8 px-8 py-9 text-left text-11 text-muted hover:bg-pale hover:text-ink" onClick={onLogout}><LogOut size={14} /> Log out</button>
               </div>}
             </div>

@@ -1,6 +1,7 @@
 ﻿import { useEffect, useRef, useState } from "react";
 import "./App.css";
 import { Header, UserShell, go } from "./components/Layout";
+import { ConfirmDialog } from "./components/ConfirmDialog";
 import { Home } from "./pages/Home";
 import { AuthPage } from "./pages/Auth";
 import { Dashboard } from "./pages/Dashboard";
@@ -104,7 +105,7 @@ const ROUTE_TITLES: Record<Route, string> = {
   rewards: "Rewards",
   leaderboard: "Leaderboard",
   onboarding: "Set up your study desk",
-  profile: "Profile",
+  profile: "Settings",
   admin: "Admin overview",
   "admin-users": "Students",
   "admin-admins": "Admins",
@@ -156,6 +157,8 @@ function App() {
   const [profile, setProfile] = useState<AuthProfile | null>(null);
   const [authNotice, setAuthNotice] = useState("");
   const [routeLoading, setRouteLoading] = useState(false);
+  const [signOutConfirmOpen, setSignOutConfirmOpen] = useState(false);
+  const [signingOut, setSigningOut] = useState(false);
   const routeProgressTimer = useRef<number | null>(null);
 
   useEffect(() => {
@@ -208,10 +211,13 @@ function App() {
   };
 
   const signOut = async () => {
+    setSigningOut(true);
     try { await logout() } catch { /* the cookie is cleared locally either way */ }
     setAuthStatus("anonymous");
     setIsAdmin(false);
     setProfile(null);
+    setSigningOut(false);
+    setSignOutConfirmOpen(false);
     go("home");
   };
 
@@ -258,6 +264,16 @@ function App() {
     setSelectedMaterial(paper);
     go(`material/${encodeURIComponent(paper.id)}`);
   };
+  const completeChatQuiz = (set: GeneratedSet, score: number, total: number) => {
+    saveQuizResult({
+      setId: set.id,
+      title: set.title,
+      score,
+      total,
+      timePerQuestion: set.timePerQuestion,
+    });
+    void recordQuizAttempt(set.id, { score, total }).catch(() => undefined);
+  };
   /* Every signed-in study surface shares the student rail. `material` and
      `personal` used to render without navigation because they were left out of
      this list, so a student could land on a page with no way back. */
@@ -276,8 +292,8 @@ function App() {
   const page = (
     <>
       {route === "home" && <Home />}
-      {route === "privacy" && <PrivacyPage />}
-      {route === "terms" && <TermsPage />}
+      {route === "privacy" && <PrivacyPage backToSettings={authStatus === "authenticated"} />}
+      {route === "terms" && <TermsPage backToSettings={authStatus === "authenticated"} />}
       {route === "dashboard" && <Dashboard profile={profile} />}
       {route === "login" && <AuthPage mode="login" onAuthenticated={signedIn} notice={authNotice} />}
       {route === "signup" && <AuthPage mode="signup" onAuthenticated={signedIn} />}
@@ -285,8 +301,8 @@ function App() {
       {route === "reset" && <ResetPasswordPage token={safeDecode(sub)} />}
       {route === "verify-email" && <VerifyEmailPage token={safeDecode(sub)} onVerified={() => void refreshProfile()} />}
       {route === "personal" && <PersonalPractice />}
-      {route === "learn" && <LearnWithAI />}
-      {route === "theory-ai" && <LearnWithAI theoryMode />}
+      {route === "learn" && <LearnWithAI onQuizComplete={completeChatQuiz} />}
+      {route === "theory-ai" && <LearnWithAI theoryMode onQuizComplete={completeChatQuiz} />}
       {route === "hierarchy" && (COURSE_REPOSITORY_ENABLED
         ? <Hierarchy onMaterial={chooseMaterial} />
         : <RepositoryComingSoon />)}
@@ -376,7 +392,7 @@ function App() {
         <MissingSet back="dashboard" />
       ))}
       {route === "history" && <ResultsHistory onPractice={(set) => { setGeneratedSet(set); setQuizResult(null); go(set.type === "THEORY" ? `theory/${set.id}` : `quiz/${set.id}`); }} />}
-      {route === "profile" && <ProfilePage profile={profile} />}
+      {route === "profile" && <ProfilePage profile={profile} onLogout={() => setSignOutConfirmOpen(true)} />}
       {route === "rewards" && <RewardsPage />}
       {route === "leaderboard" && <LeaderboardPage />}
       {route === "onboarding" && <Onboarding />}
@@ -389,10 +405,20 @@ function App() {
       {showHeader && <Header route={route} isAdmin={isAdmin} profile={profile} />}
       {!adminRoutes.includes(route) && <AnimatePresence mode="wait" initial={false}><motion.div key={route} initial={{ opacity: 0, y: 8 }} animate={{ opacity: 1, y: 0 }} exit={{ opacity: 0, y: -5 }} transition={{ duration: .2, ease: "easeOut" }} className="min-h-screen">
         {studentRoutes.includes(route)
-          ? <UserShell route={route} sub={sub} profile={profile} isAdmin={isAdmin} onLogout={() => void signOut()}>{page}</UserShell>
+          ? <UserShell route={route} sub={sub} profile={profile} isAdmin={isAdmin} onLogout={() => setSignOutConfirmOpen(true)}>{page}</UserShell>
           : page}
       </motion.div></AnimatePresence>}
       {adminRoutes.includes(route) && isAdmin && <AdminPage section={adminSection(route)} />}
+      {signOutConfirmOpen && <ConfirmDialog
+        title="Sign out?"
+        description="You will be signed out of RecappEdu on this device."
+        confirmLabel="Sign out"
+        tone="neutral"
+        busy={signingOut}
+        busyLabel="Signing out…"
+        onCancel={() => setSignOutConfirmOpen(false)}
+        onConfirm={() => void signOut()}
+      />}
     </div>
   );
 }

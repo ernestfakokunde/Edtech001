@@ -1,12 +1,12 @@
 import { Fragment, useEffect, useRef, useState, type DragEvent, type FormEvent, type KeyboardEvent, type ReactNode } from "react";
-import { ArrowUp, BookOpen, Calculator, Check, ChevronDown, Copy, FileText, Lightbulb, Paperclip, PanelLeftClose, PanelLeftOpen, PenLine, RotateCcw, Search } from "lucide-react";
+import { ArrowUp, BookOpen, Calculator, Check, ChevronDown, ClipboardCheck, Clock3, Copy, FileText, Lightbulb, Paperclip, PanelLeftClose, PanelLeftOpen, PenLine, RotateCcw, Search } from "lucide-react";
 import ReactMarkdown from "react-markdown";
 import rehypeHighlight from "rehype-highlight";
 import rehypeKatex from "rehype-katex";
 import remarkMath from "remark-math";
 import "highlight.js/styles/github-dark.css";
 import "katex/dist/katex.min.css";
-import { askLearnTutor, errorMessage, getLearnChat, LearnStreamIncompleteError, listLearnChats, uploadFileProblem, uploadLearnDocument, type AiCreditQuota, type LearnChatMessage, type LearnMode, type LearnTutorInput, type SavedLearnChat } from "../lib/api";
+import { askLearnTutor, errorMessage, generateStudySetFromText, getLearnChat, LearnStreamIncompleteError, listLearnChats, uploadFileProblem, uploadLearnDocument, type AiCreditQuota, type GeneratedSet, type LearnChatMessage, type LearnMode, type LearnTutorInput, type SavedLearnChat } from "../lib/api";
 
 
 function formatLearnChatTitle(title: string) {
@@ -30,6 +30,14 @@ function displayTutorText(content: string) {
     .replace(/[ \t]+\n/g, "\n")
     .replace(/\n{2,}/g, "\n\n")
     .trim();
+}
+
+function tutorHistory(messages: LearnChatMessage[]) {
+  return messages.slice(-20).map((message) => {
+    const entry = { ...message, content: message.content.slice(0, 2000) };
+    delete entry.quizSet;
+    return entry;
+  });
 }
 
 function renderTutorProse(content: string): ReactNode {
@@ -94,7 +102,122 @@ function renderTutorText(content: string): ReactNode {
   return output.length ? <div className="learn-answer-content">{output}</div> : renderTutorProse(content);
 }
 
-export function LearnWithAI({ theoryMode = false }: { theoryMode?: boolean }) {
+function QuizQuestion({ item, index, total, seconds, onChoose, onNext }: {
+  item: GeneratedSet["items"][number]["question"];
+  index: number;
+  total: number;
+  seconds: number;
+  onChoose: (option: string) => void;
+  onNext: () => void;
+}) {
+  const [selected, setSelected] = useState<string | null>(null);
+  const [timeLeft, setTimeLeft] = useState(seconds);
+  const options = Array.isArray(item.metadata?.options) ? item.metadata.options : [];
+  const revealed = selected !== null || timeLeft === 0;
+
+  useEffect(() => {
+    if (revealed) return;
+    const timer = window.setInterval(() => setTimeLeft((current) => Math.max(0, current - 1)), 1000);
+    return () => window.clearInterval(timer);
+  }, [revealed]);
+
+  function choose(option: string) {
+    if (revealed) return;
+    setSelected(option);
+    onChoose(option);
+  }
+
+  return <>
+    <div className="mb-8 mt-14 flex items-center justify-between gap-8 text-11 font-semibold text-muted">
+      <span>Question {index + 1} of {total}</span>
+      <span className="inline-flex items-center gap-5" role="timer"><Clock3 size={13} />{timeLeft}s</span>
+    </div>
+    <h3 className="mb-10 mt-0 text-14 font-bold leading-150 text-ink">{item.prompt}</h3>
+    <div className="grid gap-7">
+      {options.map((answer: string, optionIndex: number) => {
+        const state = !revealed
+          ? selected === answer ? "selected" : ""
+          : answer === item.answer ? "correct" : selected === answer ? "wrong" : "";
+        return <button
+          type="button"
+          key={`${optionIndex}-${answer}`}
+          className={`quiz-answer flex min-h-40 w-full items-center gap-9 rounded-10 border border-line bg-white px-10 py-8 text-left text-12 text-ink transition-colors hover:border-outline disabled:cursor-default ${state === "selected" ? "quiz-answer-selected" : state === "correct" ? "quiz-answer-correct" : state === "wrong" ? "quiz-answer-wrong" : ""} [&>span]:grid [&>span]:size-24 [&>span]:shrink-0 [&>span]:place-items-center [&>span]:rounded-7 [&>span]:bg-pale [&>span]:text-10 [&>span]:font-bold [&>span]:text-brand`}
+          onClick={() => choose(answer)}
+          disabled={revealed}
+        ><span>{String.fromCharCode(65 + optionIndex)}</span>{answer}</button>;
+      })}
+    </div>
+    {revealed && item.explanation && <div className="quiz-explanation mt-9 rounded-10 border px-10 py-8 text-12 leading-150 text-ink"><strong>Why this is correct</strong><p>{item.explanation}</p></div>}
+    <div className="mt-10 flex items-center justify-between gap-8">
+      <button type="button" className="border-0 bg-transparent text-11 font-semibold text-muted hover:text-brand" onClick={onNext}>Skip question</button>
+      <button type="button" className="inline-flex min-h-34 items-center gap-6 rounded-8 bg-brand px-11 text-11 font-semibold text-white hover:opacity-90" onClick={onNext} disabled={!revealed}>
+        {index === total - 1 ? "Finish quiz" : "Next question"}
+      </button>
+    </div>
+  </>;
+}
+
+function QuizArtifact({ set, onComplete }: { set: GeneratedSet; onComplete: (set: GeneratedSet, score: number, total: number) => void }) {
+  const [started, setStarted] = useState(false);
+  const [finished, setFinished] = useState(false);
+  const [index, setIndex] = useState(0);
+  const [attempt, setAttempt] = useState(0);
+  const [selectedAnswers, setSelectedAnswers] = useState<Record<number, string | null>>({});
+  const completionCalled = useRef(false);
+  const total = set.items.length;
+  const seconds = set.timePerQuestion ?? 30;
+  const item = set.items[index]?.question;
+
+  function next() {
+    if (index < total - 1) {
+      setIndex((current) => current + 1);
+      return;
+    }
+    if (completionCalled.current) return;
+    completionCalled.current = true;
+    const score = set.items.filter((entry, itemIndex) => selectedAnswers[itemIndex] === entry.question.answer).length;
+    setFinished(true);
+    onComplete(set, score, total);
+  }
+
+  function retake() {
+    completionCalled.current = false;
+    setAttempt((current) => current + 1);
+    setIndex(0);
+    setSelectedAnswers({});
+    setFinished(false);
+    setStarted(true);
+  }
+
+  return <section className="learn-quiz-artifact" aria-label="Interactive quiz">
+    <div className="flex items-start gap-10">
+      <span className="grid size-34 shrink-0 place-items-center rounded-10 bg-pale text-brand"><ClipboardCheck size={17} /></span>
+      <div className="min-w-0 flex-1">
+        <strong className="block break-words text-13 text-ink">{set.title}</strong>
+        <p className="mb-12 mt-5 text-12 text-muted">{set.items.length} questions · {set.timePerQuestion ?? 30} seconds per question</p>
+        {!started && <button type="button" className="inline-flex min-h-36 items-center gap-7 rounded-9 bg-brand px-12 text-12 font-semibold text-white hover:opacity-90" onClick={() => setStarted(true)} disabled={!total}>
+          <ClipboardCheck size={14} /> Start quiz here
+        </button>}
+        {started && !finished && item && <QuizQuestion
+          key={`${attempt}-${index}`}
+          item={item}
+          index={index}
+          total={total}
+          seconds={seconds}
+          onChoose={(option) => setSelectedAnswers((current) => ({ ...current, [index]: option }))}
+          onNext={next}
+        />}
+        {finished && <div className="mt-10 rounded-10 bg-pale px-12 py-10" role="status">
+          <strong className="block text-13 text-ink">Quiz complete</strong>
+          <p className="mb-9 mt-4 text-12 text-muted">You scored {set.items.filter((entry, itemIndex) => selectedAnswers[itemIndex] === entry.question.answer).length} out of {total}.</p>
+          <button type="button" className="text-12 font-semibold text-brand hover:underline" onClick={retake}>Retake quiz</button>
+        </div>}
+      </div>
+    </div>
+  </section>;
+}
+
+export function LearnWithAI({ theoryMode = false, onQuizComplete }: { theoryMode?: boolean; onQuizComplete: (set: GeneratedSet, score: number, total: number) => void }) {
   const [mode, setMode] = useState<LearnMode>(theoryMode ? "theory" : "tutor");
   const [topicInput, setTopicInput] = useState("");
   const [activeTopic, setActiveTopic] = useState("");
@@ -114,6 +237,10 @@ export function LearnWithAI({ theoryMode = false }: { theoryMode?: boolean }) {
   const [historyError, setHistoryError] = useState("");
   const [historyOpen, setHistoryOpen] = useState(true);
   const [retryTurn, setRetryTurn] = useState<{ input: LearnTutorInput; assistantIndex: number } | null>(null);
+  const [quizSetupOpen, setQuizSetupOpen] = useState(false);
+  const [quizLength, setQuizLength] = useState("10");
+  const [quizTime, setQuizTime] = useState<30 | 60>(30);
+  const [quizBusy, setQuizBusy] = useState(false);
   const fileInput = useRef<HTMLInputElement>(null);
   const bottom = useRef<HTMLDivElement>(null);
   const composerInput = useRef<HTMLTextAreaElement>(null);
@@ -194,6 +321,7 @@ export function LearnWithAI({ theoryMode = false }: { theoryMode?: boolean }) {
       setActiveTopic(chat.topic ?? "");
       setDocumentText(chat.documentText ?? "");
       setMessages(chat.messages);
+      setQuizSetupOpen(false);
       setRetryTurn(null);
       setMode(theoryMode ? "theory" : [...chat.messages].reverse().find((message) => message.role === "user" && message.mode)?.mode ?? "tutor");
       setQuota(null);
@@ -208,6 +336,7 @@ export function LearnWithAI({ theoryMode = false }: { theoryMode?: boolean }) {
     setFileTitle(""); setActiveTopic(""); setTopicInput(""); setDocumentText("");
     setAttachment(null);
     setMessages([]); setQuestion(""); setError("");
+    setQuizSetupOpen(false);
     setRetryTurn(null);
   }
 
@@ -322,7 +451,7 @@ export function LearnWithAI({ theoryMode = false }: { theoryMode?: boolean }) {
     if (!asked || (!attachment?.ready && !documentText && !activeTopic && !(chatId && fileTitle)) || uploading || busy) return;
     // Keep every turn within the backend's request validation limit. Tutor
     // replies can be longer than that after streaming a full explanation.
-    const history = messages.slice(-20).map((message) => ({ ...message, content: message.content.slice(0, 2000) }));
+    const history = tutorHistory(messages);
     setQuestion(""); setError(""); setBusy(true);
     const assistantIndex = messages.length + 1;
     setMessages((current) => [...current, { role: "user", content: asked, mode: activeMode, ...(attachment?.ready ? { attachmentName: attachment.title } : {}) }]);
@@ -346,6 +475,77 @@ export function LearnWithAI({ theoryMode = false }: { theoryMode?: boolean }) {
       setQuestion(asked);
       setError(errorMessage(reason, "Your tutor could not answer just now. Please try again."));
     } finally { setBusy(false); }
+  }
+
+  async function createQuiz() {
+    const length = Number(quizLength);
+    if (busy || uploading || retryTurn) return;
+    if (!Number.isInteger(length) || length < 1 || length > 60) {
+      setError("Choose between 1 and 60 questions.");
+      return;
+    }
+
+    const pendingText = sessionTitle ? question : topicInput;
+    const sourceText = [
+      documentText,
+      activeTopic ? `Study topic: ${activeTopic}` : "",
+      ...messages.map((message) => `${message.role === "user" ? "STUDENT" : "TUTOR"}: ${message.content}`),
+      pendingText ? `STUDENT: ${pendingText}` : "",
+    ].filter(Boolean).join("\n\n");
+    if (!chatId && sourceText.trim().length < 80) {
+      setError("Discuss the topic with your tutor or add more study notes before creating a quiz.");
+      return;
+    }
+
+    const requestText = `Create a ${length}-question multiple-choice quiz from this chat, with ${quizTime} seconds per question.`;
+    const history = tutorHistory(messages);
+    setError("");
+    setQuizSetupOpen(false);
+    setBusy(true);
+    setQuizBusy(true);
+    try {
+      let set: GeneratedSet;
+      try {
+        set = await generateStudySetFromText({
+          ...(chatId ? { chatId } : { documentText: sourceText.slice(0, 60_000) }),
+          title: sessionTitle || undefined,
+          type: "QUIZ",
+          length,
+          timePerQuestion: quizTime,
+        });
+      } catch (reason) {
+        setError(errorMessage(reason, "We could not create that quiz. Please try again."));
+        return;
+      }
+      if (!sessionTitle) {
+        const title = looksLikePastedStudyMaterial(pendingText) ? "Pasted study material" : pendingText.slice(0, 120) || set.title;
+        if (looksLikePastedStudyMaterial(pendingText)) setFileTitle(title);
+        else setActiveTopic(title);
+      }
+      const assistantIndex = messages.length + 1;
+      setMessages((current) => [...current,
+        { role: "user", content: requestText, mode: activeMode },
+        { role: "assistant", content: "", quizSet: set },
+      ]);
+      setQuizBusy(false);
+      try {
+        await runTutorRequest({
+          ...(!chatId && sourceText ? { documentText: sourceText.slice(0, 60_000) } : {}),
+          documentName: fileTitle || undefined,
+          topic: activeTopic || (!chatId && !fileTitle ? pendingText.slice(0, 200) : undefined),
+          question: requestText,
+          history,
+          chatId,
+          quizSetId: set.id,
+          mode: activeMode,
+        }, assistantIndex);
+      } catch (reason) {
+        setError(errorMessage(reason, "Quiz created, but it could not be attached to this chat. It is still available in My quizzes."));
+      }
+    } finally {
+      setQuizBusy(false);
+      setBusy(false);
+    }
   }
 
   function onDrop(event: DragEvent<HTMLElement>) {
@@ -441,15 +641,14 @@ export function LearnWithAI({ theoryMode = false }: { theoryMode?: boolean }) {
         </details>
         <div className={`learn-chat-transcript min-h-0 flex-1 overflow-y-auto overscroll-contain py-[clamp(28px,8vh,80px)] ${messages.length ? "content-start" : "grid place-items-center"}`} aria-live="polite">
           {!sessionTitle ? (
-            <div className="w-full max-w-[610px] text-center">
-              <span className="mx-auto mb-18 grid size-56 place-items-center rounded-18 border border-line bg-white text-brand shadow-card"><Lightbulb size={25} /></span>
-              <h1 className="m-0 text-[clamp(26px,5vw,38px)] font-bold tracking-[-.04em] text-ink">{theoryMode ? "Start a theory quiz" : activeMode === "math" ? "Work through a maths problem" : activeMode === "research" ? "Research a question" : activeMode === "writing" ? "Get help with your writing" : "What would you like to learn?"}</h1>
-              <p className="mx-auto mt-10 max-w-480 text-16 leading-170 text-muted">{theoryMode ? "Choose a topic or attach your notes. Your AI examiner will ask one open-ended question at a time, review your answers, and help you improve." : activeMode === "math" ? "Ask for a worked solution or enter an expression. Equations are rendered in readable mathematical notation." : activeMode === "research" ? "Ask a research question for a web-grounded answer with links to the sources used." : activeMode === "writing" ? "Bring an idea, outline, paragraph, or draft to plan and improve." : "Ask anything or attach a PDF or DOCX. Your tutor will start with a clear overview, then guide you through the document section by section."}</p>
-              <button className="mt-14 inline-flex min-h-40 items-center gap-7 text-13 font-semibold text-brand hover:underline" type="button" disabled={uploading} onClick={() => fileInput.current?.click()}><Paperclip size={16} /> {uploading ? "Reading your document..." : "Attach a PDF or DOCX"}</button>
+            <div className="learn-chat-start">
+              <span className="learn-chat-start-icon"><Lightbulb size={22} /></span>
+              <h1>{theoryMode ? "Start a theory quiz" : activeMode === "math" ? "Work through a maths problem" : activeMode === "research" ? "Research a question" : activeMode === "writing" ? "Get help with your writing" : "What would you like to learn?"}</h1>
+              <p>{theoryMode ? "Choose a topic or add notes. Your AI examiner will ask one question at a time and help you refine your answers." : activeMode === "math" ? "Ask a question or enter an expression. Your tutor will show a clear, worked solution." : activeMode === "research" ? "Ask a research question and get a source-linked answer." : activeMode === "writing" ? "Plan, draft, or improve your academic writing." : "Ask anything or add notes, a PDF, or a DOCX. Your tutor will guide you through it step by step."}</p>
             </div>
           ) : (
             <div className="w-full space-y-14">
-              {messages.map((message, index) => ({ message, index })).filter(({ message }) => !(busy && message.role === "assistant" && !message.content)).map(({ message, index }) => (
+              {messages.map((message, index) => ({ message, index })).filter(({ message }) => !(busy && message.role === "assistant" && !message.content && !message.quizSet)).map(({ message, index }) => (
                 <article key={`${index}-${message.role}`} className={`flex items-start gap-10 ${message.role === "user" ? "justify-end" : ""}`}>
                   {message.role === "assistant" && <span className="grid size-30 shrink-0 place-items-center rounded-10 bg-pale text-brand"><BookOpen size={14} /></span>}
                   <div className={`flex max-w-[min(680px,94%)] max-760:max-w-[96%] flex-col gap-7 ${message.role === "user" ? "items-end" : "items-start"}`}>
@@ -457,6 +656,7 @@ export function LearnWithAI({ theoryMode = false }: { theoryMode?: boolean }) {
                     <div className={`learn-chat-message whitespace-pre-line break-words ${message.role === "user" ? "rounded-14 bg-brand px-14 py-10 text-white" : "pt-5 text-ink"}`}>
                       {message.role === "assistant" || message.mode === "math" ? renderTutorText(message.content) : message.content}
                     </div>
+                    {message.role === "assistant" && message.quizSet && <QuizArtifact set={message.quizSet} onComplete={onQuizComplete} />}
                     {message.role === "assistant" && message.incomplete && retryTurn?.assistantIndex === index && <button
                       type="button"
                       onClick={() => void retryIncompleteAnswer()}
@@ -466,7 +666,7 @@ export function LearnWithAI({ theoryMode = false }: { theoryMode?: boolean }) {
                   </div>
                 </article>
               ))}
-              {busy && <p className="learn-thinking m-0 flex items-center gap-9 pt-5 text-16 text-muted" role="status" aria-live="polite"><span className="learn-thinking-dots" aria-hidden="true"><i /><i /><i /></span><span>Thinking</span></p>}
+              {busy && <p className="learn-thinking m-0 flex items-center gap-9 pt-5 text-16 text-muted" role="status" aria-live="polite"><span className="learn-thinking-dots" aria-hidden="true"><i /><i /><i /></span><span>{quizBusy ? "Building your quiz" : "Thinking"}</span></p>}
               <div ref={bottom} />
             </div>
           )}
@@ -474,17 +674,37 @@ export function LearnWithAI({ theoryMode = false }: { theoryMode?: boolean }) {
 
         {error && <p className="m-0 pb-9 text-14 text-danger">{error}</p>}
 
-        {!theoryMode && <div className="mb-8 flex flex-wrap items-center gap-6" role="group" aria-label="Choose assistant mode">
-          {LEARN_MODES.map(({ id, label, Icon }) => <button
+        {!theoryMode && <div className="learn-mode-switcher mb-12 flex flex-wrap items-center gap-8" role="group" aria-label="Choose assistant mode">
+          {LEARN_MODES.map(({ id, label, Icon, description }) => <button
             key={id}
             type="button"
             aria-pressed={mode === id}
+            title={description}
             onClick={() => setMode(id)}
             disabled={Boolean(retryTurn)}
-            className={`inline-flex min-h-34 items-center gap-6 rounded-full border px-11 py-6 text-12 font-semibold transition-colors ${mode === id ? "border-brand bg-pale text-brand" : "border-line bg-white text-muted hover:border-brand hover:text-brand"} disabled:opacity-50`}
+            className={`inline-flex min-h-38 items-center gap-8 rounded-10 border px-14 py-8 text-13 font-semibold transition-colors ${mode === id ? "border-brand bg-pale text-brand" : "border-line bg-white text-muted hover:border-brand hover:text-brand"} disabled:opacity-50`}
           ><Icon size={14} />{label}</button>)}
-          <span className="ml-3 text-11 text-muted">{LEARN_MODES.find((item) => item.id === mode)?.description}</span>
+          <button type="button" aria-expanded={quizSetupOpen} onClick={() => setQuizSetupOpen((open) => !open)} disabled={busy || Boolean(retryTurn)} className={`inline-flex min-h-38 items-center gap-8 rounded-10 border px-14 py-8 text-13 font-semibold transition-colors ${quizSetupOpen ? "border-brand bg-pale text-brand" : "border-line bg-white text-muted hover:border-brand hover:text-brand"} disabled:opacity-50`}><ClipboardCheck size={14} />Create quiz</button>
         </div>}
+        {!theoryMode && quizSetupOpen && <section className="learn-quiz-builder mb-10" aria-label="Quiz settings">
+          <div className="flex flex-wrap items-end justify-between gap-12">
+            <div className="grid gap-5">
+              <label htmlFor="learn-quiz-length" className="text-12 font-semibold text-ink">Number of questions</label>
+              <input id="learn-quiz-length" className="h-36 w-100 rounded-8 border border-line bg-white px-9 text-13 text-ink outline-none focus:border-brand" type="number" min={1} max={60} step={1} value={quizLength} onChange={(event) => setQuizLength(event.target.value)} />
+              <span className="text-11 text-muted">Choose from 1 to 60 questions.</span>
+            </div>
+            <div className="grid gap-5">
+              <span className="text-12 font-semibold text-ink">Time per question</span>
+              <div className="flex gap-6" role="group" aria-label="Choose time per question">
+                {([30, 60] as const).map((seconds) => <button key={seconds} type="button" aria-pressed={quizTime === seconds} onClick={() => setQuizTime(seconds)} className={`min-h-34 rounded-8 border px-10 text-12 font-semibold ${quizTime === seconds ? "border-brand bg-pale text-brand" : "border-line bg-white text-muted hover:border-brand"}`}>{seconds}s</button>)}
+              </div>
+              <span className="text-11 text-muted">Multiple-choice questions from this chat and its notes.</span>
+            </div>
+            <button type="button" onClick={() => void createQuiz()} disabled={busy || uploading || Boolean(retryTurn)} className="inline-flex min-h-38 items-center gap-7 rounded-9 bg-brand px-13 text-12 font-semibold text-white hover:opacity-90 disabled:cursor-not-allowed disabled:opacity-50">
+              <ClipboardCheck size={14} />{busy ? "Creating…" : "Build quiz"}
+            </button>
+          </div>
+        </section>}
         {!theoryMode && activeMode === "math" && <div className="mb-6 flex items-center justify-between gap-8 text-11 text-muted">
           <span>Use $...$ inline or $$...$$ for a display equation.</span>
           <button type="button" onClick={insertMathTemplate} disabled={Boolean(retryTurn)} className="shrink-0 rounded-7 border border-line bg-white px-8 py-5 font-semibold text-brand hover:border-brand disabled:opacity-50" aria-label="Insert a display equation">Insert equation</button>

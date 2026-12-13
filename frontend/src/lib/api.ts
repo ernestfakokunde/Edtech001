@@ -433,10 +433,10 @@ export async function generateStudySet(input: { file: File; courseId?: string; t
   return body.set!
 }
 
-export async function generateStudySetFromText(input: { documentText: string; title?: string; type: "QUIZ"; length: number; timePerQuestion?: 30 | 60 }) {
+export async function generateStudySetFromText(input: { documentText?: string; chatId?: string; title?: string; type: "QUIZ"; length: number; timePerQuestion?: 30 | 60 }) {
   const body = await request<{ set: GeneratedSet }>("/api/generation/from-text", {
     method: "POST",
-    body: JSON.stringify({ documentText: input.documentText, documentName: input.title, type: input.type, length: input.length, timePerQuestion: input.timePerQuestion ?? 60 }),
+    body: JSON.stringify({ documentText: input.documentText, chatId: input.chatId, documentName: input.title, type: input.type, length: input.length, timePerQuestion: input.timePerQuestion ?? 60 }),
   })
   return body.set
 }
@@ -455,6 +455,9 @@ export class LearnStreamIncompleteError extends Error {
 export type SavedLearnChat = { id: string; title: string; updatedAt: string; preview?: string }
 export async function listLearnChats() {
   return request<{ chats: SavedLearnChat[] }>("/api/learn/history", { method: "GET" })
+}
+export async function clearLearnChats() {
+  return request<{ deletedCount: number }>("/api/learn/history", { method: "DELETE" })
 }
 export async function getLearnChat(id: string) {
   return request<{ chat: SavedLearnChat & { topic: string | null; documentName: string | null; documentText: string | null; messages: LearnChatMessage[] } }>(`/api/learn/history/${encodeURIComponent(id)}`, { method: "GET" })

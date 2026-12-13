@@ -179,14 +179,52 @@ export async function clearQuizAttempts(request: Request, response: Response) {
 export async function generateStudySet(request: Request, response: Response) {
   const { profile } = request as AuthenticatedRequest
   const file = (request as AuthenticatedRequest & { file?: Express.Multer.File }).file
-  const body = request.body as Partial<{ courseId: string; type: 'FLASHCARD' | 'QUIZ' | 'THEORY'; length: string; timePerQuestion: string; documentText: string; documentName: string }>
+  const body = request.body as Partial<{ courseId: string; type: 'FLASHCARD' | 'QUIZ' | 'THEORY'; length: string; timePerQuestion: string; documentText: string; documentName: string; chatId: string }>
   const suppliedText = typeof body.documentText === 'string' ? body.documentText.trim() : ''
-  if (suppliedText.length > 60_000) {
+  const chatId = typeof body.chatId === 'string' ? body.chatId.trim() : ''
+  if (!file && !suppliedText && !chatId) {
+    response.status(400).json({ message: 'No file uploaded. A file is required.' })
+    return
+  }
+  const chat = chatId ? await prisma.learnChat.findFirst({
+    where: { id: chatId, profileId: profile.id },
+    select: {
+      id: true,
+      title: true,
+      topic: true,
+      documentName: true,
+      documentText: true,
+      messages: true,
+      lesson: { select: { sections: { orderBy: { idx: 'asc' }, select: { title: true, content: true } } } },
+    },
+  }) : null
+  if (chatId && !chat) {
+    response.status(404).json({ message: 'That study chat could not be found.' })
+    return
+  }
+  const storedMessages = Array.isArray(chat?.messages) ? chat.messages.flatMap((entry) => {
+    if (!entry || typeof entry !== 'object' || Array.isArray(entry)) return []
+    const message = entry as { role?: unknown; content?: unknown }
+    return (message.role === 'user' || message.role === 'assistant') && typeof message.content === 'string'
+      ? [`${message.role === 'user' ? 'STUDENT' : 'TUTOR'}: ${message.content}`]
+      : []
+  }) : []
+  const storedText = chat ? [
+    chat.documentText,
+    ...(chat.lesson?.sections.map((section) => `${section.title}\n${section.content}`) ?? []),
+    chat.topic ? `Study topic: ${chat.topic}` : '',
+    ...storedMessages,
+  ].filter(Boolean).join('\n\n') : ''
+  let text = suppliedText || storedText
+  const requestedTitle = typeof body.documentName === 'string' && body.documentName.trim()
+    ? body.documentName.trim()
+    : chat?.documentName || chat?.topic || chat?.title || ''
+  if (text.length > 60_000) {
     response.status(413).json({ message: 'This study material is too large to create a quiz from in chat. Try a shorter document.' })
     return
   }
-  if (!file && !suppliedText) {
-    response.status(400).json({ message: 'No file uploaded. A file is required.' })
+  if (!file && !text) {
+    response.status(400).json({ message: 'No study material was found in this chat.' })
     return
   }
   // Reject renamed/mislabelled files before a Paper row or storage object is
@@ -237,7 +275,6 @@ export async function generateStudySet(request: Request, response: Response) {
 
   const extension = file ? fileExtension(file) : null
   let path: string | undefined
-  let text = suppliedText
   if (file) {
     if (!extension) {
       await rollbackPersonalPaper(paper.id)
@@ -259,7 +296,9 @@ export async function generateStudySet(request: Request, response: Response) {
   const hasGeminiPdf = env.ai.provider === 'gemini' || env.ai.fallbacks.includes('gemini')
   if (text.trim().length < 80 && !(hasGeminiPdf && extension === 'pdf')) {
     await rollbackPersonalPaper(paper.id, path)
-    response.status(422).json({ message: 'No readable text was found in this file. Scanned documents and image-only PDFs cannot be processed yet.' })
+    response.status(422).json({ message: file
+      ? 'No readable text was found in this file. Scanned documents and image-only PDFs cannot be processed yet.'
+      : 'Add more study material or discuss this topic with your tutor before creating a quiz.' })
     return
   }
 
@@ -333,8 +372,8 @@ export async function generateStudySet(request: Request, response: Response) {
         userId: profile.id,
         courseId: course.id,
         type,
-        title: typeof body.documentName === 'string' && body.documentName.trim()
-          ? `${body.documentName.trim().replace(/\.(?:pdf|docx?)$/i, '').slice(0, 90)} ${type === 'THEORY' ? 'theory practice' : type === 'QUIZ' ? 'quiz' : 'flashcards'}`
+        title: requestedTitle
+          ? `${requestedTitle.replace(/\.(?:pdf|docx?)$/i, '').slice(0, 90)} ${type === 'THEORY' ? 'theory practice' : type === 'QUIZ' ? 'quiz' : 'flashcards'}`
           : setTitle(course, type, Boolean(courseId)),
         requestedLength: parsedLength,
         ...(parsedTimePerQuestion ? { timePerQuestion: parsedTimePerQuestion } : {}),
