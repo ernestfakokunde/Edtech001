@@ -6,7 +6,7 @@ import rehypeKatex from "rehype-katex";
 import remarkMath from "remark-math";
 import "highlight.js/styles/github-dark.css";
 import "katex/dist/katex.min.css";
-import { askLearnTutor, errorMessage, generateStudySetFromText, getLearnChat, LearnStreamIncompleteError, listLearnChats, uploadFileProblem, uploadLearnDocument, type AiCreditQuota, type GeneratedSet, type LearnChatMessage, type LearnMode, type LearnTutorInput, type SavedLearnChat } from "../lib/api";
+import { askLearnTutor, errorMessage, generateStudySetFromText, getLearnChat, LearnStreamIncompleteError, listLearnChats, uploadFileProblem, uploadLearnDocument, type AiCreditQuota, type GeneratedSet, type LearnChatMessage, type LearnMode, type LearnSource, type LearnTutorInput, type SavedLearnChat } from "../lib/api";
 
 
 function formatLearnChatTitle(title: string) {
@@ -40,12 +40,16 @@ function tutorHistory(messages: LearnChatMessage[]) {
   });
 }
 
-function renderTutorProse(content: string): ReactNode {
+function renderTutorProse(content: string, trustedSources?: LearnSource[]): ReactNode {
+  const trustedUrls = trustedSources ? new Set(trustedSources.map((source) => source.url)) : null;
   return <div className="learn-answer-content">
     <ReactMarkdown
       remarkPlugins={[remarkMath]}
       rehypePlugins={[rehypeKatex, rehypeHighlight]}
-      components={{ a: ({ href, children }) => <a href={href} target="_blank" rel="noopener noreferrer">{children}</a> }}
+      components={{ a: ({ href, children }) => {
+        if (!href || (trustedUrls && !trustedUrls.has(href))) return <>{children}</>;
+        return <a href={href} target="_blank" rel="noopener noreferrer">{children}</a>;
+      } }}
     >{displayTutorText(content)}</ReactMarkdown>
   </div>;
 }
@@ -53,7 +57,7 @@ function renderTutorProse(content: string): ReactNode {
 const LEARN_MODES: Array<{ id: Exclude<LearnMode, "theory">; label: string; Icon: typeof BookOpen; description: string }> = [
   { id: "tutor", label: "Tutor", Icon: BookOpen, description: "Understand topics and course material step by step." },
   { id: "math", label: "Math editor", Icon: Calculator, description: "Solve problems and write rendered LaTeX equations." },
-  { id: "research", label: "Research", Icon: Search, description: "Structured, evidence-focused AI brief. No live web search." },
+  { id: "research", label: "Research", Icon: Search, description: "Search the web for real sources and separate verified findings from uncertainty." },
   { id: "writing", label: "Writing help", Icon: PenLine, description: "Plan, draft, and improve academic writing." },
 ];
 
@@ -86,20 +90,20 @@ function TutorCodeBlock({ language, code }: { language: string; code: string }) 
   </div>;
 }
 
-function renderTutorText(content: string): ReactNode {
+function renderTutorText(content: string, trustedSources?: LearnSource[]): ReactNode {
   const fencePattern = /```([^\n]*)\n([\s\S]*?)(?:```|$)/g;
   const output: ReactNode[] = [];
   let cursor = 0;
   let match: RegExpExecArray | null;
   let key = 0;
   while ((match = fencePattern.exec(content))) {
-    if (match.index > cursor) output.push(<Fragment key={key++}>{renderTutorProse(content.slice(cursor, match.index))}</Fragment>);
+    if (match.index > cursor) output.push(<Fragment key={key++}>{renderTutorProse(content.slice(cursor, match.index), trustedSources)}</Fragment>);
     const language = match[1].trim().split(/\s+/)[0] ?? "";
     output.push(<TutorCodeBlock key={key++} language={language} code={match[2].replace(/\n$/, "")} />);
     cursor = fencePattern.lastIndex;
   }
-  if (cursor < content.length) output.push(<Fragment key={key++}>{renderTutorProse(content.slice(cursor))}</Fragment>);
-  return output.length ? <div className="learn-answer-content">{output}</div> : renderTutorProse(content);
+  if (cursor < content.length) output.push(<Fragment key={key++}>{renderTutorProse(content.slice(cursor), trustedSources)}</Fragment>);
+  return output.length ? <div className="learn-answer-content">{output}</div> : renderTutorProse(content, trustedSources);
 }
 
 function QuizQuestion({ item, index, total, seconds, onChoose, onNext }: {
@@ -253,9 +257,15 @@ export function LearnWithAI({ theoryMode = false, onQuizComplete }: { theoryMode
   async function runTutorRequest(input: LearnTutorInput, assistantIndex: number): Promise<boolean> {
     const requestInput = { ...input, turnId: input.turnId ?? crypto.randomUUID() };
     try {
-      const result = await askLearnTutor(requestInput, (chunk) => setMessages((current) => current.map((message, index) =>
-        index === assistantIndex ? { ...message, content: message.content + chunk, incomplete: false } : message
-      )));
+      const result = await askLearnTutor(
+        requestInput,
+        (chunk) => setMessages((current) => current.map((message, index) =>
+          index === assistantIndex ? { ...message, content: message.content + chunk, mode: requestInput.mode ?? activeMode, incomplete: false } : message
+        )),
+        (sources) => setMessages((current) => current.map((message, index) =>
+          index === assistantIndex ? { ...message, sources } : message
+        )),
+      );
       setChatId(result.chatId);
       setQuota(result.quota);
       setRetryTurn(null);
@@ -279,7 +289,7 @@ export function LearnWithAI({ theoryMode = false, onQuizComplete }: { theoryMode
     setBusy(true);
     setError("");
     setMessages((current) => current.map((message, index) =>
-      index === retry.assistantIndex ? { ...message, content: "", incomplete: false } : message
+      index === retry.assistantIndex ? { ...message, content: "", sources: [], incomplete: false } : message
     ));
     try {
       await runTutorRequest(retry.input, retry.assistantIndex);
@@ -367,6 +377,8 @@ export function LearnWithAI({ theoryMode = false, onQuizComplete }: { theoryMode
           documentName: result.title,
           attachmentName: result.title,
           question: "Orient me to this document: explain what it is about, map its main topics, give me the central takeaway, and suggest useful ways to study it. Keep this introduction short; we will work through the sections after that.",
+          initialMessage: "Show me what this document covers.",
+          chatTitle: result.title,
           history: [],
           chatId: result.chatId,
           mode: activeMode,
@@ -399,7 +411,7 @@ export function LearnWithAI({ theoryMode = false, onQuizComplete }: { theoryMode
       setDocumentText("");
       const assistantIndex = 1;
       setMessages([
-        { role: "user", content: "Show me what this material covers.", mode: activeMode },
+        { role: "user", content: topic, mode: activeMode },
         { role: "assistant", content: "" },
       ]);
       setTopicInput("");
@@ -409,6 +421,8 @@ export function LearnWithAI({ theoryMode = false, onQuizComplete }: { theoryMode
           documentText: topic,
           documentName: "Pasted study material",
           question: "Orient me to this material: explain what it is about, map its main topics, give me the central takeaway, and suggest useful ways to study it. Keep this introduction short; we will work through the sections after that.",
+          initialMessage: topic,
+          chatTitle: topic,
           history: [],
           mode: activeMode,
         }, assistantIndex);
@@ -436,6 +450,8 @@ export function LearnWithAI({ theoryMode = false, onQuizComplete }: { theoryMode
         question: theoryMode
           ? `Start a theory quiz on “${topic}”. Act as an interactive examiner: ask one open-ended question at a time and wait for my answer. Do not reveal the answer before I respond. After each response, assess it, explain any gaps briefly, then ask the next question.`
           : topic,
+        initialMessage: topic,
+        chatTitle: topic,
         history: [],
         mode: activeMode,
       }, 1);
@@ -617,7 +633,7 @@ export function LearnWithAI({ theoryMode = false, onQuizComplete }: { theoryMode
             <div className="min-w-0 flex-1">
               <div className="learn-session-title-row">
                 <strong className="block min-w-0 flex-1 truncate text-13 text-ink">{sessionTitle}</strong>
-                {activeMode === "research" && <span className="learn-research-badge" title="Structured AI synthesis; no live web search"><Search size={11} /> Research · AI only</span>}
+                {activeMode === "research" && <span className="learn-research-badge" title="Search-grounded research with verified source links"><Search size={11} /> Research · sourced</span>}
               </div>
               <small className="block truncate text-11 text-muted">Private study session</small>
             </div>
@@ -650,7 +666,7 @@ export function LearnWithAI({ theoryMode = false, onQuizComplete }: { theoryMode
             <div className="learn-chat-start">
               <span className="learn-chat-start-icon"><Lightbulb size={22} /></span>
               <h1>{theoryMode ? "Start a theory quiz" : activeMode === "math" ? "Work through a maths problem" : activeMode === "research" ? "Research a question" : activeMode === "writing" ? "Get help with your writing" : "What would you like to learn?"}</h1>
-              <p>{theoryMode ? "Choose a topic or add notes. Your AI examiner will ask one question at a time and help you refine your answers." : activeMode === "math" ? "Ask a question or enter an expression. Your tutor will show a clear, worked solution." : activeMode === "research" ? "Get a structured, evidence-focused AI brief. No live web search or verified sources." : activeMode === "writing" ? "Plan, draft, or improve your academic writing." : "Ask anything or add notes, a PDF, or a DOCX. Your tutor will guide you through it step by step."}</p>
+              <p>{theoryMode ? "Choose a topic or add notes. Your AI examiner will ask one question at a time and help you refine your answers." : activeMode === "math" ? "Ask a question or enter an expression. Your tutor will show a clear, worked solution." : activeMode === "research" ? "Get a structured research brief grounded in live search. Only source links returned by search are shown." : activeMode === "writing" ? "Plan, draft, or improve your academic writing." : "Ask anything or add notes, a PDF, or a DOCX. Your tutor will guide you through it step by step."}</p>
             </div>
           ) : (
             <div className="w-full space-y-14">
@@ -660,8 +676,12 @@ export function LearnWithAI({ theoryMode = false, onQuizComplete }: { theoryMode
                   <div className={`flex max-w-[min(680px,94%)] max-760:max-w-[96%] flex-col gap-7 ${message.role === "user" ? "items-end" : "items-start"}`}>
                     {message.role === "user" && message.attachmentName && <div className="flex w-[min(220px,78vw)] items-start gap-9 rounded-12 border border-line bg-white px-12 py-10 text-left text-12 text-ink shadow-sm"><FileText size={16} className="mt-1 shrink-0 text-brand" /><span className="min-w-0 flex-1"><strong className="block break-words font-semibold">{message.attachmentName}</strong><small className="mt-2 block text-11 text-muted">{message.attachmentName.split(".").pop()?.toUpperCase() ?? "FILE"}</small></span></div>}
                     <div className={`learn-chat-message whitespace-pre-line break-words ${message.role === "user" ? "rounded-14 bg-brand px-14 py-10 text-white" : "pt-5 text-ink"}`}>
-                      {message.role === "assistant" || message.mode === "math" ? renderTutorText(message.content) : message.content}
+                      {message.role === "assistant" || message.mode === "math" ? renderTutorText(message.content, message.mode === "research" ? message.sources ?? [] : undefined) : message.content}
                     </div>
+                    {message.role === "assistant" && message.mode === "research" && <section className="learn-research-sources" aria-label="Verified research sources">
+                      <strong>Verified sources</strong>
+                      {message.sources?.length ? <ul>{message.sources.map((source) => <li key={source.url}><a href={source.url} target="_blank" rel="noopener noreferrer">{source.title}</a></li>)}</ul> : <p>No verified source links were returned for this answer.</p>}
+                    </section>}
                     {message.role === "assistant" && message.quizSet && <QuizArtifact set={message.quizSet} onComplete={onQuizComplete} />}
                     {message.role === "assistant" && message.incomplete && retryTurn?.assistantIndex === index && <button
                       type="button"

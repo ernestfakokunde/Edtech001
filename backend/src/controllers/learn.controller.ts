@@ -1,7 +1,7 @@
 import { randomUUID } from 'node:crypto'
 import type { Request, Response } from 'express'
 import type { AuthenticatedRequest } from '../middleware/auth.js'
-import { AiNotConfiguredError, chatWithStudyMaterialStream, GenerationFailedError, type StudyChatMessage, type StudyChatMode } from '../services/ai.service.js'
+import { AiNotConfiguredError, AiResearchUnavailableError, chatWithStudyMaterialStream, GenerationFailedError, type StudyChatMessage, type StudyChatMode, type StudyChatSource } from '../services/ai.service.js'
 import { extractLessonText } from '../utils/extractText.js'
 import { assertDocumentSignature, fileExtension } from '../utils/file.js'
 import { AiCreditsExhaustedError, getAiCreditQuota, refundAiCredit, reserveAiCredit } from '../services/aiCredits.service.js'
@@ -15,7 +15,7 @@ const FREE_CHAT_HISTORY_MESSAGES = 5
 const PAID_CHAT_HISTORY_MESSAGES = 20
 const FREE_CHAT_RETENTION = 5
 const PAID_CHAT_RETENTION = 50
-type StoredLearnMessage = StudyChatMessage & { mode?: StudyChatMode; turnId?: string; attachmentName?: string; quizSet?: Prisma.InputJsonValue; partDone?: boolean; lessonPartIdx?: number }
+type StoredLearnMessage = StudyChatMessage & { mode?: StudyChatMode; turnId?: string; attachmentName?: string; quizSet?: Prisma.InputJsonValue; sources?: StudyChatSource[]; partDone?: boolean; lessonPartIdx?: number }
 const STUDY_CHAT_MODES = new Set<StudyChatMode>(['tutor', 'math', 'research', 'writing', 'theory'])
 
 function isContinueRequest(question: string) { return /^(?:next(?:\s+section)?|continue(?:\s+to\s+the\s+next\s+section)?|go\s+on|move\s+on)[.!?]*$/i.test(question.trim()) }
@@ -42,6 +42,23 @@ function activePaidPlan(profile: { subscriptionPlan: string; tier: 'FREE' | 'PRE
   return chatHistoryLimit(profile) === PAID_CHAT_HISTORY_MESSAGES
 }
 
+function readStoredSources(value: unknown): StudyChatSource[] {
+  if (!Array.isArray(value)) return []
+  return [...new Map(value.flatMap((entry) => {
+    if (!entry || typeof entry !== 'object') return []
+    const source = entry as { title?: unknown; url?: unknown }
+    if (typeof source.url !== 'string' || typeof source.title !== 'string') return []
+    try {
+      const parsed = new URL(source.url)
+      if (!['http:', 'https:'].includes(parsed.protocol)) return []
+      const url = parsed.href
+      return [[url, { title: source.title.trim().slice(0, 240) || url, url }] as const]
+    } catch {
+      return []
+    }
+  })).values()].slice(0, 8)
+}
+
 async function trimLearnChats(profile: { id: string; subscriptionPlan: string; tier: 'FREE' | 'PREMIUM'; premiumUntil: Date | null }) {
   const retentionLimit = activePaidPlan(profile) ? PAID_CHAT_RETENTION : FREE_CHAT_RETENTION
   const oldChats = await prisma.learnChat.findMany({ where: { profileId: profile.id }, orderBy: { updatedAt: 'desc' }, skip: retentionLimit, select: { id: true } })
@@ -52,9 +69,9 @@ function readStoredMessages(value: unknown): StoredLearnMessage[] {
   if (!Array.isArray(value)) return []
   return value.flatMap((entry) => {
     if (!entry || typeof entry !== 'object') return []
-    const item = entry as { role?: unknown; content?: unknown; mode?: unknown; turnId?: unknown; attachmentName?: unknown; quizSet?: unknown; partDone?: unknown; lessonPartIdx?: unknown }
+    const item = entry as { role?: unknown; content?: unknown; mode?: unknown; turnId?: unknown; attachmentName?: unknown; quizSet?: unknown; sources?: unknown; partDone?: unknown; lessonPartIdx?: unknown }
     return (item.role === 'user' || item.role === 'assistant') && typeof item.content === 'string'
-      ? [{ role: item.role as StudyChatMessage['role'], content: item.content.slice(0, 8000), ...(typeof item.mode === 'string' && STUDY_CHAT_MODES.has(item.mode as StudyChatMode) ? { mode: item.mode as StudyChatMode } : {}), ...(typeof item.turnId === 'string' ? { turnId: item.turnId.slice(0, 100) } : {}), ...(typeof item.attachmentName === 'string' ? { attachmentName: item.attachmentName.slice(0, 255) } : {}), ...(item.quizSet && typeof item.quizSet === 'object' ? { quizSet: item.quizSet as Prisma.InputJsonValue } : {}), ...(item.partDone === true ? { partDone: true } : {}), ...(Number.isInteger(item.lessonPartIdx) && Number(item.lessonPartIdx) >= 0 ? { lessonPartIdx: Number(item.lessonPartIdx) } : {}) }]
+      ? [{ role: item.role as StudyChatMessage['role'], content: item.content.slice(0, item.role === 'user' ? MAX_DOCUMENT_TEXT : 8000), ...(typeof item.mode === 'string' && STUDY_CHAT_MODES.has(item.mode as StudyChatMode) ? { mode: item.mode as StudyChatMode } : {}), ...(typeof item.turnId === 'string' ? { turnId: item.turnId.slice(0, 100) } : {}), ...(typeof item.attachmentName === 'string' ? { attachmentName: item.attachmentName.slice(0, 255) } : {}), ...(item.quizSet && typeof item.quizSet === 'object' ? { quizSet: item.quizSet as Prisma.InputJsonValue } : {}), ...(readStoredSources(item.sources).length ? { sources: readStoredSources(item.sources) } : {}), ...(item.partDone === true ? { partDone: true } : {}), ...(Number.isInteger(item.lessonPartIdx) && Number(item.lessonPartIdx) >= 0 ? { lessonPartIdx: Number(item.lessonPartIdx) } : {}) }]
       : []
   }).slice(-100)
 }
@@ -141,7 +158,7 @@ export async function readLearnDocument(request: Request, response: Response) {
 export async function askLearnTutor(request: Request, response: Response) {
   const { profile } = request as AuthenticatedRequest
   const body = request.body && typeof request.body === 'object'
-    ? request.body as { documentText?: unknown; documentName?: unknown; appendDocument?: unknown; attachmentName?: unknown; topic?: unknown; question?: unknown; history?: unknown; chatId?: unknown; quizSetId?: unknown; mode?: unknown; turnId?: unknown }
+    ? request.body as { documentText?: unknown; documentName?: unknown; appendDocument?: unknown; attachmentName?: unknown; topic?: unknown; question?: unknown; initialMessage?: unknown; chatTitle?: unknown; history?: unknown; chatId?: unknown; quizSetId?: unknown; mode?: unknown; turnId?: unknown }
     : {}
   const requestedChatId = typeof body.chatId === 'string' ? body.chatId : undefined
   let savedChat = requestedChatId
@@ -160,12 +177,15 @@ export async function askLearnTutor(request: Request, response: Response) {
     : incomingName || savedChat?.documentName || ''
   const attachmentName = typeof body.attachmentName === 'string' ? body.attachmentName.trim().slice(0, 255) : ''
   const question = typeof body.question === 'string' ? body.question.trim() : ''
+  const initialMessage = typeof body.initialMessage === 'string' ? body.initialMessage.trim() : ''
+  const chatTitle = typeof body.chatTitle === 'string' ? body.chatTitle.trim() : ''
   const mode = body.mode === undefined ? 'tutor' : body.mode
   const turnId = typeof body.turnId === 'string' && body.turnId.length > 0 && body.turnId.length <= 100 ? body.turnId : undefined
   if (typeof mode !== 'string' || !STUDY_CHAT_MODES.has(mode as StudyChatMode)) {
     response.status(400).json({ message: 'Choose a supported study mode.' }); return
   }
-  if (!question || question.length > 2000) { response.status(400).json({ message: 'Ask a question up to 2,000 characters long.' }); return }
+  if (!question || question.length > MAX_DOCUMENT_TEXT) { response.status(400).json({ message: 'Your message is too long for one study session. Split it into smaller sections and try again.' }); return }
+  if (initialMessage.length > MAX_DOCUMENT_TEXT || chatTitle.length > MAX_DOCUMENT_TEXT) { response.status(413).json({ message: 'Your first message is too long for one study session. Split it into smaller sections and try again.' }); return }
   if (text.length > MAX_DOCUMENT_TEXT) {
     response.status(413).json({ message: 'This study material is too long for one chat. Split it into smaller sections and try again.' }); return
   }
@@ -206,7 +226,7 @@ export async function askLearnTutor(request: Request, response: Response) {
       const chat = await tx.learnChat.create({ data: {
         id,
         profileId: profile.id,
-        title: (documentName || 'Pasted study material').slice(0, 120),
+        title: (chatTitle || topic || documentName || 'Pasted study material').slice(0, 120),
         documentName: documentName || 'Pasted study material',
         messages: [],
       } })
@@ -273,7 +293,7 @@ export async function askLearnTutor(request: Request, response: Response) {
     if (!savedChat) {
       savedChat = await prisma.learnChat.create({ data: {
         profileId: profile.id,
-        title: (topic || documentName || question).slice(0, 120),
+        title: (chatTitle || topic || documentName || question).slice(0, 120),
         topic: topic || null,
         documentName: documentName || null,
         messages: [],
@@ -290,6 +310,7 @@ export async function askLearnTutor(request: Request, response: Response) {
     let pending = ''
     let partDone = false
     let modelComplete = false
+    let sources: StudyChatSource[] = []
     const marker = '[PART_DONE]'
     const emit = (content: string) => { if (content) { response.write(`data: ${JSON.stringify({ content })}\n\n`); fullAnswer += content; streamStarted = true } }
     const tutorQuestion = quizSet
@@ -307,6 +328,11 @@ export async function askLearnTutor(request: Request, response: Response) {
       mode: mode as StudyChatMode,
       ...(lesson && activeLessonSection ? { lesson: { idx: activeLessonSection.idx, total: lesson.totalSections, title: activeLessonSection.title, runningSummary: lesson.runningSummary, outlineTitles, ...(introOnly ? { introOnly: true } : {}), ...(followUp ? { followUp: true } : {}) } } : {}),
     })) {
+      if (event.type === 'sources') {
+        sources = readStoredSources(event.sources)
+        response.write(`data: ${JSON.stringify({ sources })}\n\n`)
+        continue
+      }
       if (event.type === 'completion') {
         modelComplete = event.complete
         continue
@@ -347,7 +373,7 @@ export async function askLearnTutor(request: Request, response: Response) {
       creditReservation = undefined
       return
     }
-    const messages = [...storedHistory, { role: 'user' as const, content: question, mode: mode as StudyChatMode, ...(attachmentName ? { attachmentName } : {}) }, { role: 'assistant' as const, content: fullAnswer, ...(turnId ? { turnId } : {}), ...(partDone && !followUp ? { partDone: true } : {}), ...(activeLessonSection && lesson ? { lessonPartIdx: activeLessonSection.idx } : {}), ...(quizSet ? { quizSet: JSON.parse(JSON.stringify(quizSet)) as Prisma.InputJsonValue } : {}) }].slice(-100)
+    const messages = [...storedHistory, { role: 'user' as const, content: initialMessage || question, mode: mode as StudyChatMode, ...(attachmentName ? { attachmentName } : {}) }, { role: 'assistant' as const, content: fullAnswer, mode: mode as StudyChatMode, ...(sources.length ? { sources } : {}), ...(turnId ? { turnId } : {}), ...(partDone && !followUp ? { partDone: true } : {}), ...(activeLessonSection && lesson ? { lessonPartIdx: activeLessonSection.idx } : {}), ...(quizSet ? { quizSet: JSON.parse(JSON.stringify(quizSet)) as Prisma.InputJsonValue } : {}) }].slice(-100)
     const quota = await getAiCreditQuota(profile.id)
     const chat = await prisma.$transaction(async (tx) => {
       if (lesson && activeLessonSection && partDone && !followUp) {
@@ -377,15 +403,18 @@ export async function askLearnTutor(request: Request, response: Response) {
   } catch (reason) {
     if (creditReservation) await refundAiCredit(creditReservation.id)
     if (response.headersSent && streamStarted) {
+      const researchUnavailable = reason instanceof AiResearchUnavailableError
       if (reason instanceof GenerationFailedError) {
         console.error('[learn/chat] AI provider failed during stream:', reason.code, reason.message)
       } else {
         console.error('[learn/chat] Tutor stream failed after response started:', reason)
       }
-      const message = reason instanceof GenerationFailedError && reason.code === 'AI_BUSY'
-        ? 'Your tutor is busy right now. Please try again shortly.'
-        : 'The answer was interrupted. Please try again.'
-      response.write(`data: ${JSON.stringify({ error: message, incomplete: true, ...(savedChat ? { chatId: savedChat.id } : {}) })}\n\n`)
+      const message = researchUnavailable
+        ? reason.message
+        : reason instanceof GenerationFailedError && reason.code === 'AI_BUSY'
+          ? 'Your tutor is busy right now. Please try again shortly.'
+          : 'The answer was interrupted. Please try again.'
+      response.write(`data: ${JSON.stringify({ error: message, ...(!researchUnavailable ? { incomplete: true } : {}), ...(savedChat ? { chatId: savedChat.id } : {}) })}\n\n`)
       response.end()
       return
     }

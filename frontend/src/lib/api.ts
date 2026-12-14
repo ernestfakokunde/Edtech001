@@ -442,8 +442,9 @@ export async function generateStudySetFromText(input: { documentText?: string; c
 }
 
 export type LearnMode = "tutor" | "math" | "research" | "writing" | "theory"
-export type LearnChatMessage = { role: "user" | "assistant"; content: string; mode?: LearnMode; attachmentName?: string; quizSet?: GeneratedSet; incomplete?: boolean; turnId?: string }
-export type LearnTutorInput = { documentText?: string; documentName?: string; appendDocument?: boolean; attachmentName?: string; topic?: string; question: string; history: LearnChatMessage[]; chatId?: string; quizSetId?: string; mode?: LearnMode; turnId?: string }
+export type LearnSource = { title: string; url: string }
+export type LearnChatMessage = { role: "user" | "assistant"; content: string; mode?: LearnMode; attachmentName?: string; quizSet?: GeneratedSet; sources?: LearnSource[]; incomplete?: boolean; turnId?: string }
+export type LearnTutorInput = { documentText?: string; documentName?: string; appendDocument?: boolean; attachmentName?: string; topic?: string; question: string; initialMessage?: string; chatTitle?: string; history: LearnChatMessage[]; chatId?: string; quizSetId?: string; mode?: LearnMode; turnId?: string }
 export class LearnStreamIncompleteError extends Error {
   chatId?: string
   constructor(message: string, chatId?: string) {
@@ -480,6 +481,7 @@ export async function uploadLearnDocument(file: File, chatId?: string): Promise<
 export async function askLearnTutor(
   input: LearnTutorInput,
   onChunk: (chunk: string) => void,
+  onSources: (sources: LearnSource[]) => void = () => undefined,
 ): Promise<{ quota: AiCreditQuota; chatId: string }> {
   const send = async () => fetchWithOfflineMessage(`${API_URL}/api/learn/chat`, {
     method: "POST", credentials: "include",
@@ -505,8 +507,23 @@ export async function askLearnTutor(
   const consume = (event: string) => {
     const data = event.split("\n").filter((line) => line.startsWith("data:")).map((line) => line.slice(5).trim()).join("\n")
     if (!data || data === "[DONE]") return
-    const message = JSON.parse(data) as { content?: string; quota?: AiCreditQuota; chatId?: string; error?: string; incomplete?: boolean; complete?: boolean; done?: boolean }
+    const message = JSON.parse(data) as { content?: string; quota?: AiCreditQuota; chatId?: string; error?: string; incomplete?: boolean; complete?: boolean; done?: boolean; sources?: unknown }
     if (typeof message.content === "string") onChunk(message.content)
+    if (Array.isArray(message.sources)) {
+      const sources = message.sources.flatMap((source): LearnSource[] => {
+        if (!source || typeof source !== "object" || !("title" in source) || !("url" in source)) return []
+        const { title, url } = source
+        if (typeof title !== "string" || typeof url !== "string") return []
+        try {
+          const parsed = new URL(url)
+          if (!["http:", "https:"].includes(parsed.protocol)) return []
+          return [{ title: title.trim().slice(0, 240) || parsed.href, url: parsed.href }]
+        } catch {
+          return []
+        }
+      })
+      onSources(sources)
+    }
     if (message.quota) quota = message.quota
     if (message.chatId) chatId = message.chatId
     if (message.error) streamError = message.error
