@@ -6,7 +6,7 @@ test("the tutor prompt preserves the entire long first question", async () => {
   const originalEnv = Object.fromEntries(keys.map((key) => [key, process.env[key]]));
   const originalFetch = globalThis.fetch;
   const requests = [];
-  const longMessage = `Explain the complete derivation: ${"step-by-step detail ".repeat(180)}`;
+  const longMessage = `Explain the complete derivation: ${"step-by-step detail ".repeat(180).trimEnd()}`;
 
   process.env.AI_PROVIDER = "openai";
   process.env.AI_FALLBACK_PROVIDERS = "";
@@ -28,7 +28,13 @@ test("the tutor prompt preserves the entire long first question", async () => {
     for await (const event of chatWithStudyMaterialStream({ question: longMessage, history: [], mode: "tutor" })) events.push(event);
 
     assert.equal(requests.length, 1);
-    assert.ok(requests[0].body.messages[1].content.includes(longMessage));
+    const prompt = requests[0].body.messages[1].content;
+    const sentQuestion = prompt.split("STUDENT QUESTION:\n").at(-1)?.trim();
+    assert.equal(
+      sentQuestion,
+      longMessage,
+      `Sent question length ${sentQuestion?.length}; expected ${longMessage.length}. Prefix: ${sentQuestion?.slice(0, 80)}`,
+    );
     assert.deepEqual(events.at(-1), { type: "completion", complete: true });
   } finally {
     globalThis.fetch = originalFetch;

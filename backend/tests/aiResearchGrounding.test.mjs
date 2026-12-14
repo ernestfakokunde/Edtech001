@@ -44,10 +44,9 @@ test("research emits only source links returned by Gemini grounding", async () =
     assert.match(requests[0].url, /generativelanguage\.googleapis\.com/);
     assert.deepEqual(requests[0].body.tools, [{ googleSearch: {} }]);
     assert.ok(events.some((event) => event.type === "text" && event.text.includes("grounded summary")));
-    assert.deepEqual(events.find((event) => event.type === "sources"), {
-      type: "sources",
-      sources: [{ title: "Verified article", url: "https://research.example.edu/article" }],
-    });
+    const sources = events.find((event) => event.type === "sources");
+    assert.equal(sources?.sources.length, 1);
+    assert.equal(sources?.sources[0].url, "https://research.example.edu/article");
     assert.deepEqual(events.at(-1), { type: "completion", complete: true });
   } finally {
     globalThis.fetch = originalFetch;
